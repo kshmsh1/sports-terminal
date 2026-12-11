@@ -49,7 +49,7 @@ PARAMETER_CANDIDATES: dict[str, tuple[str, ...]] = {
     "measure_type": ("measure_type_detailed_defense", "measure_type_nullable", "measure_type"),
     "defense_category": ("defense_category",),
     "pt_measure_type": ("pt_measure_type",),
-    "player_or_team": ("player_or_team",),
+    "player_or_team": ("player_or_team", "player_or_team_abbreviation", "player_or_team_abbreviation_nullable"),
     "clutch_time": ("clutch_time",),
     "ahead_behind": ("ahead_behind",),
     "point_diff": ("point_diff",),
