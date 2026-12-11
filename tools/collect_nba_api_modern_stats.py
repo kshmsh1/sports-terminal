@@ -327,6 +327,10 @@ def resolve_kwargs(
         if parameter.default is inspect.Parameter.empty:
             missing_required.append(name)
 
+    missing_required.extend(notes)
+    for semantic in ("season", "season_type"):
+        if not _supported_parameter(signature, semantic):
+            missing_required.append(f"unsupported scope: {semantic}")
     return kwargs, notes, missing_required
 
 
@@ -425,6 +429,11 @@ def _result_sets(payload: dict[str, Any]) -> list[dict[str, Any]]:
                 item = dict(value)
                 item.setdefault("name", name)
                 candidates.append(item)
+    if not candidates:
+        for name in ("leaders", "shots", "teamZoneDefense", "handleScores", "dunks"):
+            value = payload.get(name)
+            if isinstance(value, list) and all(isinstance(row, dict) for row in value):
+                candidates.append({"name": name, "rowSet": value})
     return [dict(item) for item in candidates if isinstance(item, dict)]
 
 
@@ -550,6 +559,8 @@ def archive_response(
     )
     digest = hashlib.sha256(serialized.encode("utf-8")).hexdigest()
     sets = _result_sets(payload)
+    if not sets:
+        raise ValueError("Unrecognized NBA response structure")
     total_rows = 0
     for index, result_set in enumerate(sets):
         dataset = str(
@@ -683,7 +694,13 @@ def collect(
                         continue
                     if season_start(season) < season_start(plan.first_season):
                         continue
-                    endpoint_class = _endpoint_class(plan)
+                    try:
+                        endpoint_class = _endpoint_class(plan)
+                    except (ImportError, RuntimeError) as exc:
+                        print(f"Unavailable endpoint {plan.key}: {exc}", file=sys.stderr)
+                        failure_count += 1
+                        request_count += 1
+                        continue
                     if replace_scope:
                         old_ids = [
                             row["request_id"]
@@ -710,6 +727,18 @@ def collect(
                             variant,
                             timeout,
                         )
+                        if not missing and not replace_scope:
+                            prior = db.execute(
+                                """SELECT 1 FROM nba_api_requests
+                                WHERE season=? AND season_type=? AND endpoint_key=?
+                                AND variant_key=? AND kwargs_json=? AND status='success'
+                                AND row_count>0 LIMIT 1""",
+                                (season, season_type, plan.key, variant_key,
+                                 json.dumps(kwargs, sort_keys=True, default=str)),
+                            ).fetchone()
+                            if prior:
+                                request_count -= 1
+                                continue
                         if missing:
                             failure_count += 1
                             record_failure(
@@ -753,6 +782,7 @@ def collect(
                                 error = ""
                                 break
                             except Exception as exc:
+                                db.rollback()
                                 error = f"{type(exc).__name__}: {exc}"
                                 if attempt < retries:
                                     time.sleep(max(delay, 1.0) * (2 ** attempt))
