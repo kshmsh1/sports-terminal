@@ -8,6 +8,7 @@ import {dossierName,dossierSegments} from './ProfileDossier';
 import {GlobalSearch} from './GlobalSearch';
 const HomeWorkspace=lazy(()=>import('./HomeWorkspace').then(m=>({default:m.HomeWorkspace})));
 const AdvancedStatsTable=lazy(()=>import('./AdvancedStatsTable').then(m=>({default:m.AdvancedStatsTable})));
+const ModernTables=lazy(()=>import('./ModernTables').then(m=>({default:m.ModernTables})));
 const Chart=lazy(()=>import('./Chart').then(m=>({default:m.Chart})));
 const CanonicalProfileStats=lazy(()=>import('./CanonicalProfileStats').then(m=>({default:m.CanonicalProfileStats})));
 const PlayerProfileTables=lazy(()=>import('./ProfileTable').then(m=>({default:m.PlayerProfileTables})));
@@ -211,6 +212,8 @@ export function App(){
      <div className="panel"><h2>Route not found</h2><button onClick={()=>navigate('/stats')}>Return to Stats</button></div>}
     <Suspense fallback={<p role="status" className="loading">Loading selected Arcside workspace…</p>}>
     {view.path==='/home'&&<HomeWorkspace season={view.season} onNavigate={navigate}/>}
+    {view.path==='/advanced'&&snapshot?.season_id===view.season&&snapshot.season_type===view.segment&&snapshot.modern&&
+     <ModernTables key={view.season+view.segment} index={snapshot.modern}/>}
     {view.path==='/advanced'&&<AdvancedStatsTable rows={rows}
       basis={view.basis} segment={view.segment} season={view.season}
       onPlayer={id=>navigate('/player/'+encodeURIComponent(id))}/>}

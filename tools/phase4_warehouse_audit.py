@@ -41,7 +41,7 @@ def group_key(row):
     return normalized_season(row.get("season_id")) + "|" + normalized_segment(row.get("season_type"))
 
 
-def audit(db_path: Path, static: Path, verify_details=False):
+def audit(db_path: Path, static: Path, verify_details=False, through=None):
     manifest_bytes = (static / "manifest.json").read_bytes()
     manifest = json.loads(manifest_bytes)
     if manifest.get("contract") != "sports-terminal-static-nba-website-v5" or manifest.get("static_schema_version") != 5:
@@ -49,6 +49,8 @@ def audit(db_path: Path, static: Path, verify_details=False):
     index = json.loads((static / "games/index.json").read_bytes())
     if not isinstance(index, list) or any(not isinstance(g, dict) for g in index):
         raise ValueError("Invalid published game index")
+    if through:
+        index = [g for g in index if normalized_season(g.get("season_id")) <= through]
     groups = collections.defaultdict(collections.Counter)
     examples = collections.defaultdict(list)
 
@@ -66,6 +68,8 @@ def audit(db_path: Path, static: Path, verify_details=False):
         canonical = {str(row["game_key"]): dict(row) for row in db.execute(
             "SELECT game_key, nba_game_id, season_id, season_type, game_date FROM canon_dim_game WHERE league_id='NBA'"
         )}
+        if through:
+            canonical = {k: g for k, g in canonical.items() if normalized_season(g["season_id"]) <= through}
         detail_counts = {}
         for table in ("canon_fact_player_game", "canon_fact_team_game"):
             columns = {r[1] for r in db.execute(f"PRAGMA table_info({table})")}
@@ -147,6 +151,8 @@ def audit(db_path: Path, static: Path, verify_details=False):
     captured = static / "nba_com/surfaces/players_boxscores_traditional/default"
     captures = []
     for file in sorted(captured.glob("*/*.json")):
+        if through and file.parent.name > through:
+            continue
         scope = file.parent.name + "|" + file.stem
         try:
             payload = json.loads(file.read_bytes())

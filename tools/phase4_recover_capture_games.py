@@ -219,7 +219,13 @@ def official_home_reconciliation(static, season, segment, game_id, rows):
     game-specific, team-verified and score-reconciled official boxscore.
     """
     path=(static/"nba_com/pbp_live/boxscore"/season/segment/(game_id.zfill(10)+".json"))
-    if not path.is_file():return None
+    try:
+        from tools.phase4_boxscore_review import match_review
+    except ModuleNotFoundError:
+        from phase4_boxscore_review import match_review
+    reviewed = match_review(season, segment, game_id, rows)
+    if not path.is_file():
+        return reviewed
     raw=path.read_bytes()
     try:
         game=json.loads(raw).get("game")
@@ -245,6 +251,8 @@ def official_home_reconciliation(static, season, segment, game_id, rows):
         if score[home_id]!=numeric(home.get("score")) or score[away_id]!=numeric(away.get("score")):
             return None
         if not all(isinstance(side.get("players"),list) and side["players"] for side in (home,away)):
+            return None
+        if reviewed and reviewed[0] != home_id:
             return None
         return home_id,hashlib.sha256(raw).hexdigest()
     except (ValueError,TypeError,AttributeError):
@@ -318,7 +326,7 @@ def insert(db, item):
             )
 
 
-def recover_capture_games(db, static=STATIC, *, apply=False):
+def recover_capture_games(db, static=STATIC, *, apply=False, reviewed_only=False):
     """Return source-qualified report; writes only inside caller transaction with apply."""
     required = {"canon_dim_game","canon_fact_player_game","canon_fact_team_game",
                 "canon_dim_team","canon_dim_player","canon_game_source_xref"}
@@ -335,6 +343,13 @@ def recover_capture_games(db, static=STATIC, *, apply=False):
     unresolved = []
     seen = set()
     for season, segment, gid, rows, source, digest in captured_groups(static):
+        if reviewed_only:
+            try:
+                from tools.phase4_boxscore_review import match_review
+            except ModuleNotFoundError:
+                from phase4_boxscore_review import match_review
+            if not match_review(season, segment, gid, rows):
+                continue
         counts["captured_game_groups"] += 1
         if gid in seen:
             reason = "duplicate_id_across_scopes"
@@ -390,6 +405,7 @@ def main():
     p.add_argument("--database",type=Path,default=Path(os.environ.get("SPORTS_TERMINAL_NBA_HISTORY_DB",DB)))
     p.add_argument("--static",type=Path,default=STATIC)
     p.add_argument("--report",type=Path,default=ROOT/"experimental/arcside-react/evidence/coverage/phase4a-recovery.json")
+    p.add_argument("--reviewed-only", action="store_true")
     p.add_argument("--apply",action="store_true",help="Append verified records; backs up original DB first.")
     args=p.parse_args()
     if not args.database.is_file():
@@ -408,7 +424,7 @@ def main():
         try:
             if args.apply:
                 db.execute("BEGIN")
-            report=recover_capture_games(db,args.static,apply=args.apply)
+            report=recover_capture_games(db,args.static,apply=args.apply,reviewed_only=args.reviewed_only)
             if args.apply:
                 try:
                     from tools.build_historical_nba_canonical import build_coverage, update_league_bounds

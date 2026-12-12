@@ -1,5 +1,6 @@
 import {useEffect,useMemo,useState} from 'react';
 import type {JsonRow} from './data';
+import {SourceTable} from './ModernTables';
 import {getGameDetail,getGameIndex} from './data';
 const asRows=(v:unknown):JsonRow[]=>Array.isArray(v)?v.filter((r):r is JsonRow=>r!==null&&typeof r==='object'&&!Array.isArray(r)):[];
 const val=(r:JsonRow,k:string,fallback='—')=>r[k]===null||r[k]===undefined||String(r[k]).trim()===''?fallback:String(r[k]);
@@ -80,6 +81,9 @@ export function BoxScoresWorkspace({onPlayer}:{onPlayer?:(id:string)=>void}){
     {detailLoading&&<p role="status">Loading published individual box score…</p>}
     {detailError&&<p role="alert">Individual box scores unavailable: {detailError}</p>}
     {!detailLoading&&!detailError&&rawPlayers.length===0&&<p className="empty">Individual box scores are not available for this game in the local static archive.</p>}
+    {detail?.modernTables!=null&&Object.entries(detail.modernTables as JsonRow).map(([key,rows])=>
+     <details className="modern-panel" key={String(selected.game_key)+key}><summary>NBA · {key.replaceAll('_',' ')} · {asRows(rows).length} rows</summary>
+      <SourceTable rows={asRows(rows)}/></details>)}
     {!!rawPlayers.length&&<>
      <h3>Team box scores</h3><div className="row-wrap" role="group" aria-label="Box score team">
       {[away,home].map(t=><button key={t} aria-pressed={side===t} className={side===t?'selected':''} onClick={()=>{setSelectedTeam(t);setPlayer(null)}}>{t}</button>)}</div>

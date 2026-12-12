@@ -433,3 +433,10 @@ h2{font-size:21px;letter-spacing:-.4px;margin:0 0 7px}h3{font-size:15px}.subtle{
 .trade-flow-row{flex-wrap:wrap}.trade-acquisition{flex-basis:100%;margin:5px 0!important}.trade-acquisition select{width:100%;min-width:0}.trade-team-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,218px),1fr))}
 
 .canonical-profile .advanced-stats-table th:first-child,.canonical-profile .advanced-stats-table td:first-child{width:115px;min-width:115px}.trade-source-detail textarea{display:block;width:100%;min-width:0;box-sizing:border-box;margin:8px 0;background:var(--field);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:8px}
+
+.modern-panel {margin-block: .85rem; min-width: 0; max-width: 100%}
+.modern-panel summary {cursor: pointer; font-weight: 650; padding: .65rem 0}
+.modern-panel select {max-width: min(32rem,70vw)}
+.modern-panel .table-scroll {max-height: 34rem; overflow: auto}
+.modern-panel .modern-table {table-layout: auto; width: max-content; min-width: 100%}
+.modern-panel .modern-table :is(td,th) {white-space: nowrap; width: auto; max-width: none; padding: .45rem .75rem}

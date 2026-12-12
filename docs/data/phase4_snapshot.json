@@ -1,0 +1,8 @@
+{
+  "responses": 666,
+  "content_sha256": "d323ce924ab1f50f6ba5ebcc93e4245888db2ba9cf279191000f7009fa19e158",
+  "archive": "Arcside-NBA-through-2025-26.zip",
+  "through": "2025-26",
+  "nba_api": "1.11.4",
+  "format": "Per response JSON array [capture time UTC, season, segment, endpoint, variant, constructor parameters, NBA JSON]. SHA-256 over sorted filenames followed by each uncompressed member SHA-256 in binary."
+}

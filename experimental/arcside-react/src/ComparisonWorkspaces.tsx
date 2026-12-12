@@ -66,6 +66,13 @@ export function buildTeamRows(snapshot:SeasonSnapshot):TeamRow[]{
   set('ft_pct',ratio(ftM,ftA));
   set('efg_pct',fgM!==null&&threeM!==null?ratio(fgM+.5*threeM,fgA):null);
   set('ts_pct',pts!==null&&fgA!==null&&ftA!==null?ratio(pts,2*(fgA+.44*ftA)):null);
+  const teamId=text(meta,['nba_team_id','nba_id'],key.replace(/^nba_team_/,''));
+  const modern=snapshot.modern?.teams[teamId]?.metrics;
+  if(modern){
+   for(const k of ['pace','ortg','drtg','net_rtg','ts_pct','efg_pct'] as const){
+    if(values[k]===undefined)set(k,num(modern[k==='net_rtg'?'net_rating':k]));
+   }
+  }
   return {key,name:text(record,['team_name','name'],text(meta,['team_name','name'],key)),
    abbreviation:text(record,['team_abbreviation','abbreviation'],text(meta,['abbreviation'],key)),values};
  }).sort((a,b)=>a.name.localeCompare(b.name));
@@ -99,6 +106,8 @@ export function ComparisonWorkspace({kind,seasons,season,segment,basis,snapshot,
   Shooting:['fg_pct','two_pct','three_pct','ft_pct','efg_pct','ts_pct'],
   Playmaking:['ast','tov','ast_tov'],Rebounding:['reb','oreb','dreb'],
   Defense:['stl','blk','stocks','defense_events','pf'],
+  Tracking:['touches_pg','potential_apg','drive_ppg','deflections_pg','offensive_gravity','isolation_ppp'],
+  Ratings:['net_rating','usage','on_off','pace','rim_fg_pct'],
   Impact:['bpm','plus_minus','game_score_proxy','ts_pct']
  }:{
   Basic:['wins','losses','win_pct','ppg','opp_ppg','point_diff'],
