@@ -69,7 +69,9 @@ def _canonical_crosswalk(nba_ids: list[str]) -> dict[str, str]:
         with historical_connect() as db:
             placeholders = ",".join("?" for _ in clean)
             rows = db.execute(
-                f"SELECT player_key,nba_id FROM canon_dim_player WHERE CAST(nba_id AS TEXT) IN ({placeholders})",
+                f"""SELECT MIN(player_key) AS player_key, CAST(nba_id AS TEXT) AS nba_id
+                    FROM canon_dim_player WHERE CAST(nba_id AS TEXT) IN ({placeholders})
+                    GROUP BY CAST(nba_id AS TEXT) HAVING COUNT(DISTINCT player_key)=1""",
                 clean,
             ).fetchall()
             return {
@@ -110,31 +112,52 @@ def _metric_rows(
     ).fetchall()
 
 
-def _group_player_metrics(rows: list[sqlite3.Row]) -> list[dict[str, Any]]:
+def _player_bases(
+    db: sqlite3.Connection, season: str, segment: str, player_id: str | None = None
+) -> dict[str, dict[str, Any]]:
+    """Use the same active season totals as the static publisher, including TEAM_COUNT."""
+    if "nba_api_active" not in _tables(db):
+        return {}
+    return {
+        str(pid): json.loads(payload)
+        for pid, payload in db.execute(
+            """SELECT player_id,payload_json FROM nba_api_facts
+               WHERE season=? AND season_type=? AND endpoint_key='league_player_stats'
+               AND variant_key='base' AND grain='player_season'
+               AND (? IS NULL OR player_id=?)""",
+            (season, segment, player_id, player_id),
+        )
+    }
+
+
+def _group_player_metrics(
+    rows: list[sqlite3.Row], bases: dict[str, dict[str, Any]]
+) -> list[dict[str, Any]]:
     crosswalk = _canonical_crosswalk([str(row["player_id"]) for row in rows])
     players: dict[str, dict[str, Any]] = {}
-    seen_metrics: set[tuple[str, str]] = set()
     for row in rows:
         player_id = str(row["player_id"])
-        item = players.setdefault(
-            player_id,
-            {
+        base = bases.get(player_id, {})
+        team_id = str(row["team_id"] or "")
+        team_scoped = row["source_endpoint"] in ("SynergyPlayTypes", "TeamPlayerOnOffSummary")
+        if player_id not in players:
+            single = bool(base) and base.get("TEAM_COUNT", 1) == 1
+            fallback_team = not base and not team_scoped
+            players[player_id] = {
                 "player_id": player_id,
                 "canonical_player_key": crosswalk.get(player_id, ""),
-                "player_name": str(row["player_name"] or ""),
-                "team_id": str(row["team_id"] or ""),
-                "team_abbreviation": str(row["team_abbreviation"] or ""),
+                "player_name": str(base.get("PLAYER_NAME") or row["player_name"] or ""),
+                "team_id": str(base.get("TEAM_ID") or "") if single else (team_id if fallback_team else ""),
+                "team_abbreviation": str(base.get("TEAM_ABBREVIATION") or "") if single else (
+                    str(row["team_abbreviation"] or "") if fallback_team else ""
+                ),
                 "metrics": {},
                 "provenance": {},
-            },
-        )
+                "team_stints": {},
+            }
+        item = players[player_id]
         metric_key = str(row["metric_key"])
-        identity = (player_id, metric_key)
-        if identity in seen_metrics:
-            continue
-        seen_metrics.add(identity)
-        item["metrics"][metric_key] = float(row["metric_value"])
-        item["provenance"][metric_key] = {
+        provenance = {
             "endpoint": row["source_endpoint"],
             "dataset": row["source_dataset"],
             "variant": row["variant_key"],
@@ -142,6 +165,18 @@ def _group_player_metrics(rows: list[sqlite3.Row]) -> list[dict[str, Any]]:
             "operation": row["operation"],
             "request_id": row["request_id"],
         }
+        if team_scoped:
+            if not team_id:
+                continue
+            stint = item["team_stints"].setdefault(
+                team_id, {"team_abbreviation": row["team_abbreviation"], "metrics": {}, "provenance": {}}
+            )
+            stint["metrics"].setdefault(metric_key, float(row["metric_value"]))
+            stint["provenance"].setdefault(metric_key, provenance)
+            if base.get("TEAM_COUNT") != 1 or str(base.get("TEAM_ID")) != team_id:
+                continue
+        item["metrics"].setdefault(metric_key, float(row["metric_value"]))
+        item["provenance"].setdefault(metric_key, provenance)
     return list(players.values())
 
 
@@ -244,7 +279,8 @@ def season_metric_overlay(
     players = [value.strip() for value in player_ids.split(",") if value.strip()]
     with _connect() as db:
         rows = _metric_rows(db, season.strip(), segment, metrics, players)
-    grouped = _group_player_metrics(rows)[:limit]
+        bases = _player_bases(db, season.strip(), segment)
+    grouped = _group_player_metrics(rows, bases)[:limit]
     return {
         "season": season.strip(),
         "season_type": segment,
@@ -277,6 +313,10 @@ def player_modern_metrics(
             """,
             params,
         ).fetchall()
+        bases = {
+            key: _player_bases(db, key, segment, player_id)
+            for key in {str(row["season"]) for row in rows}
+        }
     grouped_by_season: dict[str, list[sqlite3.Row]] = {}
     for row in rows:
         grouped_by_season.setdefault(str(row["season"]), []).append(row)
@@ -287,7 +327,7 @@ def player_modern_metrics(
         "seasons": [
             {
                 "season": season_key,
-                "rows": _group_player_metrics(season_rows),
+                "rows": _group_player_metrics(season_rows, bases[season_key]),
             }
             for season_key, season_rows in grouped_by_season.items()
         ],

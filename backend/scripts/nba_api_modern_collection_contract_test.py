@@ -25,23 +25,27 @@ def main() -> None:
         with pipeline.connect(db_path) as db:
             pipeline.init_db(db)
             run_id = "fixture_run"
+            version, package, plans = pipeline.load_plan(pipeline.DEFAULT_PLAN)
             db.execute(
                 "INSERT INTO nba_api_collection_runs(run_id,started_at,status,package_version,plan_version) VALUES (?,?,?,?,?)",
-                (run_id, pipeline.now_iso(), "running", "fixture", 1),
+                (run_id, pipeline.now_iso(), "running", package, version),
             )
             db.commit()
 
+            assert pipeline.package_version() == package
+            by_key = {plan.key: plan for plan in plans}
+
+            def request_args(plan, key):
+                variant = next(v for v in plan.variants if v["key"] == key)
+                kwargs, _, errors = pipeline.resolve_kwargs(
+                    pipeline._endpoint_class(plan), "2025-26", "regular", variant, 30
+                )
+                assert not errors, errors
+                return kwargs
+
             # Deliberately do NOT pre-create nba_api_requests rows here. archive_response
             # must create its parent record before inserting result-set/raw-row children.
-            hustle_plan = pipeline.EndpointPlan(
-                key="hustle",
-                module="fixture",
-                class_name="LeagueHustleStatsPlayer",
-                datasets=("HustleStatsPlayer",),
-                first_season="2016-17",
-                enabled=True,
-                variants=({"key": "default"},),
-            )
+            hustle_plan = by_key["hustle"]
             pipeline.archive_response(
                 db,
                 request_id="req_hustle",
@@ -50,7 +54,7 @@ def main() -> None:
                 season="2025-26",
                 season_type="regular",
                 variant_key="default",
-                kwargs={},
+                kwargs=request_args(hustle_plan, "default"),
                 payload={
                     "resultSets": [
                         {
@@ -76,15 +80,7 @@ def main() -> None:
                 started_at=pipeline.now_iso(),
             )
 
-            stats_plan = pipeline.EndpointPlan(
-                key="league_player_stats",
-                module="fixture",
-                class_name="LeagueDashPlayerStats",
-                datasets=("LeagueDashPlayerStats",),
-                first_season="1996-97",
-                enabled=True,
-                variants=({"key": "base"},),
-            )
+            stats_plan = by_key["league_player_stats"]
             pipeline.archive_response(
                 db,
                 request_id="req_stats",
@@ -93,7 +89,7 @@ def main() -> None:
                 season="2025-26",
                 season_type="regular",
                 variant_key="base",
-                kwargs={},
+                kwargs=request_args(stats_plan, "base"),
                 payload={
                     "resultSets": [
                         {
@@ -107,10 +103,11 @@ def main() -> None:
                                 "FTA",
                                 "PTS",
                                 "FG3A",
+                                "TEAM_COUNT",
                             ],
                             "rowSet": [
-                                [1, "Fixture Star", 10, "AAA", 100, 25, 250, 40],
-                                [2, "Fixture Guard", 11, "BBB", 80, 16, 160, 48],
+                                [1, "Fixture Star", 10, "AAA", 100, 25, 250, 40, 2],
+                                [2, "Fixture Guard", 11, "BBB", 80, 16, 160, 48, 1],
                             ],
                         }
                     ]
@@ -124,6 +121,20 @@ def main() -> None:
             assert len(parents) == 2, parents
             assert all(row["status"] == "success" for row in parents), parents
             assert sum(int(row["row_count"]) for row in parents) == 4, parents
+
+            synergy = by_key["synergy_play_types"]
+            pipeline.archive_response(
+                db, request_id="req_synergy", run_id=run_id, plan=synergy,
+                season="2025-26", season_type="regular", variant_key="isolation",
+                kwargs=request_args(synergy, "isolation"), started_at=pipeline.now_iso(),
+                payload={"resultSets": [{
+                    "name": "SynergyPlayType",
+                    "headers": ["PLAYER_ID", "TEAM_ID", "PLAY_TYPE", "TYPE_GROUPING", "PPP"],
+                    "rowSet": [[1, 9, "Isolation", "Offensive", 0.9],
+                               [1, 10, "Isolation", "Offensive", 1.2],
+                               [2, 11, "Isolation", "Offensive", 1.0]],
+                }]},
+            )
 
         report = pipeline.materialize(
             db_path,
@@ -157,6 +168,15 @@ def main() -> None:
         fixture = next(row for row in overlay["rows"] if row["player_id"] == "1")
         assert fixture["metrics"]["deflections_pg"] == 3.0
         assert fixture["metrics"]["ftr"] == 0.25
+
+        assert "isolation_ppp" not in fixture["metrics"]
+        assert fixture["team_id"] == ""
+        assert fixture["team_stints"]["9"]["metrics"]["isolation_ppp"] == 0.9
+        assert fixture["team_stints"]["10"]["metrics"]["isolation_ppp"] == 1.2
+        guard = next(row for row in overlay["rows"] if row["player_id"] == "2")
+        assert guard["metrics"]["isolation_ppp"] == 1.0
+        detail = nba_modern_metrics_api.player_modern_metrics("1", "2025-26")
+        assert detail["seasons"][0]["rows"][0] == fixture
 
         from backend.app.main_launch import app
 
