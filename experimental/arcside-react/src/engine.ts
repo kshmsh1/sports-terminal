@@ -36,16 +36,21 @@ function value(obj: JsonRow, keys: string[]): unknown {
   return null;
 }
 function number(x: unknown): number | null {
-  if(typeof x === 'boolean' || x === null || x === undefined || x === '') return null;
+  if(typeof x === 'boolean' || x === null || x === undefined || (typeof x === 'string' && x.trim() === '')) return null;
   const n = typeof x === 'number' ? x : Number(String(x).replaceAll(',','').replaceAll('%',''));
   return Number.isFinite(n) ? n : null;
 }
-function firstNumber(obj: JsonRow, ...keys: string[]): number|null {return number(value(obj,keys));}
+function firstNumber(obj: JsonRow, ...keys: string[]): number|null {
+ for(const key of keys){const n=number(obj[key]);if(n!==null)return n;}
+ return null;
+}
 function total(raw:JsonRow, gp:number|null, totals:string[], perGame:string[]):number|null {
  const direct=firstNumber(raw,...totals);
  if(direct!==null)return direct;
  const per=firstNumber(raw,...perGame);
- return per!==null && gp!==null ? per*gp : number((raw.modern_base as JsonRow|undefined)?.[totals[0]]);
+ // Prefer exact, sample-aligned NBA totals over rounded per-game reconstruction.
+ const base=number((raw.modern_base as JsonRow|undefined)?.[totals[0]]);
+ return base??(per!==null && gp!==null ? per*gp : null);
 }
 function ratio(a:number|null,b:number|null):number|null {
  return a===null||b===null||b<=0?null:a/b;
