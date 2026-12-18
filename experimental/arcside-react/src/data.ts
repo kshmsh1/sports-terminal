@@ -1,3 +1,5 @@
+import {mergeModern,modernIndex,modernPath} from './modern';
+import type {ModernIndex} from './modern';
 export type JsonRow = Record<string, unknown>;
 export type SeasonType = 'regular' | 'playoffs';
 export type RateBasis = 'perGame' | 'per36' | 'per48' | 'per75' | 'per100' | 'totals';
@@ -14,6 +16,7 @@ export interface SeasonSnapshot {
   season_type: SeasonType;
   player_season_totals: JsonRow[];
   players: JsonRow[];
+  modern?:ModernIndex;
   team_records?:JsonRow[];
   standings?:JsonRow[];
   teams?:JsonRow[];
@@ -57,9 +60,10 @@ export async function getSeasons(signal?: AbortSignal): Promise<Season[]> {
 }
 export async function getSeason(season: string, segment: SeasonType, signal?: AbortSignal): Promise<SeasonSnapshot> {
   if (!/^\d{4}-\d{2}$/.test(season)) throw Error('Invalid season.');
-  const raw = asObject(await getJson('seasons/' + season + '/' + segment + '.json', signal));
+  const [data,index]=await Promise.all([getJson('seasons/'+season+'/'+segment+'.json',signal),modernIndex(season,segment,signal)]);
+  const raw=asObject(data);
   if (raw.season_id !== season || raw.season_type !== segment) throw Error('Static season ID/segment mismatch.');
-  return {
+  const snapshot:SeasonSnapshot={
     season_id: season,
     season_type: segment,
     player_season_totals: asRows(raw.player_season_totals, 'player_season_totals'),
@@ -70,6 +74,7 @@ export async function getSeason(season: string, segment: SeasonType, signal?: Ab
     team_game_logs:asRows(raw.team_game_logs??[], 'team_game_logs'),
     source_season_id: typeof raw.source_season_id === 'string' ? raw.source_season_id : undefined
   };
+  return index?mergeModern(snapshot,index):snapshot;
 }
 export async function getPlayerIndex(signal?: AbortSignal): Promise<JsonRow[]> {
   return asRows(await getJson('players/index.json', signal), 'players/index');
@@ -172,7 +177,19 @@ export async function getGameIndex(signal?:AbortSignal):Promise<JsonRow[]> {
 }
 export async function getGameDetail(game:JsonRow,signal?:AbortSignal):Promise<JsonRow|null> {
  if(typeof game.file!=='string'||!game.file)return null;
- return asObject(await getJson(game.file,signal));
+ const original=asObject(await getJson(game.file,signal));
+ const id=String(game.nba_game_id??'').padStart(10,'0');
+ const season=String(game.season_id??'');
+ if(!/^00[24]\d{7}$/.test(id)||!['regular','playoffs'].includes(String(game.season_type)))return original;
+ const index=await modernIndex(season,game.season_type as SeasonType,signal);
+ const file=index?.games[id];
+ if(!index||!file)return original;
+ try{
+  const supplement=asObject(await getJson(modernPath(index,file),signal));
+  if(supplement.game===id&&supplement.season===season&&supplement.segment===index.segment)
+   return {...original,modernTables:asObject(supplement.tables)};
+ }catch(e){if(signal?.aborted)throw e;console.warn('Game supplement unavailable',e)}
+ return original;
 }
 export interface WithWithoutRow {
  team:string;player_id:string;teammate_id:string;minutes_with:number|null;minutes_without:number|null;
@@ -180,13 +197,25 @@ export interface WithWithoutRow {
 }
 export interface WithWithoutData {
  available:boolean;source:string;rows:WithWithoutRow[];message:string;
+ units?:string;coverage?:{canonical_games?:number;source_games?:number;games_with_stints?:number;accepted_periods?:number;verified_seconds?:number;score_verified_games?:number};
 }
 const asNullableNumber=(value:unknown):number|null=>{
  if(typeof value==='number'&&Number.isFinite(value))return value;
  if(typeof value==='string'&&value.trim()!==''&&Number.isFinite(Number(value)))return Number(value);
  return null;
 };
-export async function getWithWithout(season:string,segment:SeasonType,signal?:AbortSignal):Promise<WithWithoutData>{
+export async function getWithWithout(season:string,segment:SeasonType,signal?:AbortSignal,team?:string):Promise<WithWithoutData>{
+ const index=team?await modernIndex(season,segment,signal):null;
+ if(index?.pairs){
+  try{
+   const split=asObject(await getJson(modernPath(index,index.pairs),signal));
+   if(split.season===season&&split.segment===segment){
+    const rows=asRows(split.rows,'NBA lineup pairs').filter(row=>row.team===team);
+    if(rows.length)return {available:true,source:'NBA Stats · five-player lineups',units:'nba_lineups_per36',
+     rows:rows as unknown as WithWithoutRow[],message:rows.some(r=>asObject(r.with).pts!=null)?'':'Team scoring did not reconcile. Only minutes are available.'};
+   }
+  }catch(e){if(signal?.aborted)throw e;console.warn('Lineup supplement unavailable',e)}
+ }
  if(!/^\d{4}-\d{2}$/.test(season))throw Error('Invalid lineup season');
  const path='lineups/'+season+'/'+segment+'/with_without.json';
  const res=await fetch(BASE+'/'+path,{signal,credentials:'same-origin'});
@@ -202,7 +231,12 @@ export async function getWithWithout(season:string,segment:SeasonType,signal?:Ab
    minutes_with:asNullableNumber(row.minutes_with),minutes_without:asNullableNumber(row.minutes_without),
    with:statMap(row.with),without:statMap(row.without)};
  });
+ const cover=raw.coverage&&typeof raw.coverage==='object'&&!Array.isArray(raw.coverage)?raw.coverage:{};
+ const numberField=(name:string)=>asNullableNumber((cover as Record<string,unknown>)[name])??undefined;
  return {available:records.length>0,source:String(raw.source??''),rows:records,
+  units:String(raw.units??''),coverage:{canonical_games:numberField('canonical_games'),source_games:numberField('source_games'),
+   games_with_stints:numberField('games_with_stints'),accepted_periods:numberField('accepted_periods'),
+   verified_seconds:numberField('verified_seconds'),score_verified_games:numberField('score_verified_games')},
   message:records.length?'':'The lineup split file is present but contains no player-pair rows.'};
 }
 

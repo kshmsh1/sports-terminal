@@ -15,12 +15,14 @@ export function WithWithoutWorkspace({rows,season,segment,basis}:{
  const [first,setFirst]=useState('');
  const [second,setSecond]=useState('');
  const [loaded,setLoaded]=useState<{key:string;data:WithWithoutData}|null>(null);
- const sourceKey=season+':'+segment;
- const data=loaded?.key===sourceKey?loaded.data:null;
- const [loading,setLoading]=useState(false),[error,setError]=useState('');
- const [selectedKeys,setSelectedKeys]=useState(keys);
  const teams=useMemo(()=>[...new Set(rows.flatMap(asTeam))].sort(),[rows]);
  const selectedTeam=teams.includes(team)?team:(teams[0]??'');
+ const sourceKey=season+':'+segment+':'+selectedTeam;
+ const data=loaded?.key===sourceKey?loaded.data:null;
+ const grouped=data?.units==='nba_lineups_per36';
+ const teamUnits=grouped||data?.units==='team_on_court_per36';
+ const [loading,setLoading]=useState(false),[error,setError]=useState('');
+ const [selectedKeys,setSelectedKeys]=useState(keys);
  const roster=useMemo(()=>rows.filter(r=>asTeam(r).includes(selectedTeam))
   .sort((a,b)=>(b.values.min??0)-(a.values.min??0)),[rows,selectedTeam]);
  const selectedFirst=roster.find(r=>playerId(r)===first)??roster[0];
@@ -29,15 +31,16 @@ export function WithWithoutWorkspace({rows,season,segment,basis}:{
  useEffect(()=>{
   if(!season){setLoaded(null);return}
   const controller=new AbortController();setLoading(true);setError('');setLoaded(null);
-  getWithWithout(season,segment,controller.signal)
-   .then(response=>{if(!controller.signal.aborted)setLoaded({key:season+':'+segment,data:response})})
+  getWithWithout(season,segment,controller.signal,selectedTeam)
+   .then(response=>{if(!controller.signal.aborted)setLoaded({key:sourceKey,data:response})})
    .catch(e=>{if(!controller.signal.aborted)setError(String(e.message??e))})
    .finally(()=>{if(!controller.signal.aborted)setLoading(false)});
   return ()=>controller.abort();
- },[season,segment]);
+ },[season,segment,sourceKey,selectedTeam]);
+ const splitId=(r:Row)=>grouped?String(r.raw.modern_player_id??''):r.id;
  const split=(a:string,b:string)=>data?.rows.find(r=>r.team===selectedTeam&&r.player_id===a&&r.teammate_id===b)??null;
- const firstSplit=selectedFirst&&selectedSecond?split(selectedFirst.id,selectedSecond.id):null;
- const secondSplit=selectedFirst&&selectedSecond?split(selectedSecond.id,selectedFirst.id):null;
+ const firstSplit=selectedFirst&&selectedSecond?split(splitId(selectedFirst),splitId(selectedSecond)):null;
+ const secondSplit=selectedFirst&&selectedSecond?split(splitId(selectedSecond),splitId(selectedFirst)):null;
  const line=(row:typeof firstSplit,metric:string)=>{
   if(!row)return {with:null,without:null};
   return {with:row.with[metric]??null,without:row.without[metric]??null};
@@ -58,6 +61,8 @@ export function WithWithoutWorkspace({rows,season,segment,basis}:{
   {error&&<p role="alert">{error}</p>}
   {!loading&&data&&!data.available&&<p className="empty">{data.message}</p>}
   {data?.available&&<p className="subtle">Lineup source: {data.source||'Published source unspecified'} · {data.rows.length} pair records · {season} {segment}</p>}
+  {grouped&&<p className="subtle" role="status">Only five-player groups that reconcile to team minutes are included. {data?.message}</p>}
+  {data?.available&&teamUnits&&!grouped&&<p className="subtle" role="status">Verified {data.coverage?.games_with_stints??'—'} of {data.coverage?.canonical_games??'—'} indexed games · {data.coverage?.accepted_periods??'—'} reconstructed periods. These are partial, source-verified minutes, not full-season estimates.</p>}
   <div className="row-wrap comparison-actions">{keys.map(k=><label key={k} className="check"><input type="checkbox"
    checked={selectedKeys.includes(k)} onChange={e=>setSelectedKeys(prev=>e.target.checked?[...prev,k]:prev.filter(x=>x!==k))}/>{labels[k]??k.toUpperCase()}</label>)}</div>
   <div className="withwithout-grids">
@@ -71,8 +76,8 @@ export function WithWithoutWorkspace({rows,season,segment,basis}:{
         <tbody>{selectedKeys.map(k=>{
          const values=line(item.split,k);
          const diff=values.with!==null&&values.without!==null?values.with-values.without:null;
-         return <tr key={k}><th scope="row">{labels[k]??k.toUpperCase()}</th>
-          <td className="numeric">{item.row?formatMetric(k as keyof Row['values'],item.row.values[k as keyof Row['values']]??null):'—'}</td>
+         return <tr key={k}><th scope="row">{teamUnits&&k==='pts'?'Team PTS/36':teamUnits&&k==='plus_minus'?'Team +/-/36':labels[k]??k.toUpperCase()}</th>
+          <td className="numeric">{teamUnits&&(k==='pts'||k==='plus_minus')?'—':item.row?formatMetric(k as keyof Row['values'],item.row.values[k as keyof Row['values']]??null):'—'}</td>
           <td className="numeric">{fmt(values.with)}</td><td className="numeric">{fmt(values.without)}</td>
           <td className="numeric">{diff===null?'—':(diff>=0?'+':'')+diff.toFixed(1)}</td>
          </tr>})}</tbody></table>
@@ -81,6 +86,6 @@ export function WithWithoutWorkspace({rows,season,segment,basis}:{
        <p className="subtle">No confirmed pair-level split for this orientation. Season totals cannot establish with/without values.</p>}
      </div>)}
   </div>
-  <p className="table-note">Published pair splits are shown in their recorded units. The rate-basis selector changes the season baseline only; it does not rescale split data without verified denominators.</p>
+  <p className="table-note">{grouped?'Team scoring is per 36 minutes on court. A blank rate means scoring failed reconciliation or the pair has no minutes in that split.':teamUnits?'Verified pair minutes use only reconstructable play-by-play periods. PTS/36 and +/-/36 are team on-court rates, not individual player box-score totals; missing scoring or other metrics are intentionally blank. The season baseline has different units and is not compared for these measures.':'Published pair splits are shown in their recorded units. The rate-basis selector changes the season baseline only; it does not rescale split data without verified denominators.'}</p>
  </section>;
 }

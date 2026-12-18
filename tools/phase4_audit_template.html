@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Arcside · NBA data coverage</title>
+<style>
+:root{color-scheme:dark;--bg:#0b121c;--card:#121e2d;--ink:#edf3fa;--line:#2b394c;--dim:#a5b6cc;--accent:#82dbc9;--warn:#f6bf80}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1190px;margin:auto;padding:34px min(4vw,42px)}
+header,.controls,nav{display:flex;align-items:center;flex-wrap:wrap;gap:14px}
+header{justify-content:space-between}
+b.logo{font-size:13px;letter-spacing:.18em;color:var(--accent)}
+h1{font-size:clamp(26px,4vw,40px);font-weight:620;margin:8px 0 2px;letter-spacing:-.04em}
+h2{font-size:20px;margin:24px 0 8px}
+p{color:var(--dim);margin:8px 0 15px;max-width:90ch}
+select,input,button{border:1px solid var(--line);border-radius:7px;padding:9px 12px;background:var(--card);font:inherit;color:inherit}
+button,select{cursor:pointer}
+button[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:#0b2322;font-weight:600}
+label{font-size:13px;color:var(--dim);display:grid;gap:4px}
+select,input{color:var(--ink);max-width:80vw}
+section.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin:24px 0}
+article,details,.grid{background:var(--card);border:1px solid var(--line);border-radius:12px}
+article,details{padding:17px}
+strong{display:block;font-weight:620;font-size:26px;letter-spacing:-.025em}
+small,th,footer{color:var(--dim)}
+.grid{max-height:65vh;overflow:auto}
+table{width:100%;border-collapse:separate;border-spacing:0;font-size:14px}
+td,th{padding:11px 15px;text-align:left;border-bottom:1px solid var(--line);vertical-align:top}
+th{position:sticky;top:0;background:#18273a;z-index:2;white-space:nowrap;font-size:13px}
+td:first-child{min-width:190px}
+td:last-child{min-width:200px}
+tr:hover{background:#192a3a}
+.good{color:var(--accent)}
+.warn{color:var(--warn)}
+nav{margin-bottom:15px}
+.controls{align-items:end}
+#counter{font-size:14px;color:var(--dim);margin-left:auto}
+details{margin-top:16px}
+summary{font-weight:600;cursor:pointer}
+footer{font-size:13px;margin:24px 0}
+@media(max-width:550px){.controls{gap:8px}nav{gap:8px}button{font-size:13px}article{padding:12px}section.cards{grid-template-columns:1fr 1fr}main{padding:20px 14px}}
+</style>
+<main>
+<header><div><b class="logo">ARCSIDE &nbsp; / &nbsp; NBA</b><h1>Data coverage</h1></div>
+<div class="controls"><label>Season<select id="season"></select></label><label>Segment<select id="segment"><option value="regular">Regular season</option><option value="playoffs">Playoffs</option></select></label></div></header>
+<p id="context"></p>
+<section class="cards" id="cards"></section>
+<nav aria-label="Audit view"><button id="metrics">Player metrics</button><button id="requests">Source requests</button><button id="history">Season coverage</button><button id="games">Game feeds</button><button id="lineups">Lineup checks</button><button id="review">Game review</button></nav>
+<div class="controls"><label>Search<input type="search" id="query" placeholder="Metric, player stat or source"></label><label>Show<select id="filter"><option value="">All rows</option><option value="open">Open items</option><option value="present">Available</option></select></label><span id="counter" aria-live="polite"></span></div>
+<p id="hint"></p><div class="grid" role="region" tabindex="0" aria-label="Coverage results"><table><thead id="head"></thead><tbody id="body"></tbody></table></div>
+<details><summary>How to read these results</summary>
+<p>A numeric metric counts as present when at least one player has a finite result. A missing value can be appropriate for a player without an eligible attempt. The player count shows how broadly each field is populated. The historical v5 files can supply additional metrics.</p>
+<p>Each NBA request covers one endpoint and parameter combination. The historical plan expands when team IDs become available. A response at 2,000 lineup rows may be truncated. Only disjoint five-player groups enter the pair calculations. Total minutes must match within 0.02 minutes and both team points and point differential must match exactly for scoring rates.</p>
+<p>The game review compares official final scores with roster totals. An eligible game also needs an exact match to the local capture before insertion. Historical rows with discrepancies remain excluded.</p>
+</details>
+<footer id="footer"></footer>
+</main>
+<script id="audit" type="application/json">__AUDIT_DATA__</script>
+<script>
+const $=x=>document.getElementById(x), data=JSON.parse($('audit').textContent);
+const fmt=n=>n==null?'—':n.toLocaleString('en-US'), pretty=s=>s.replaceAll('_',' ');
+const tabs=['metrics','requests','history','games','lineups','review'];
+let mode='metrics';
+for(const y of [...new Set(data.scopes.map(s=>s.season))].reverse())$('season').add(new Option(y,y));
+for(const id of tabs)$(id).onclick=()=>{mode=id;$('query').value='';$('filter').value='';render()};
+for(const id of ['season','segment','query','filter'])$(id).oninput=render;
+function render(){
+ for(const id of tabs)$(id).setAttribute('aria-pressed',String(id===mode));
+ const selected=s=>s.season===$('season').value&&s.segment===$('segment').value;
+ const s=data.scopes.find(selected),pub=s.publication??{},r=data.react.find(selected)??{},m=r.merged??r.nba;
+ $('context').textContent=(r.merged?'Local historical data with verified NBA ID joins. ':'NBA Stats only. Local historical coverage is unverified. ')+(s.season==='2025-26'?'Regular season and playoffs are measured separately.':'Historical collection covers a smaller set of feeds. Check the source requests for gaps.');
+ const cards=[['Numeric metrics',fmt(m?.metrics)+' / '+data.catalog],['Player rows',fmt(m?.players)],['Requests with data',fmt((s.states.populated??0)+(s.states.row_limit??0))+' / '+s.expected],['Game supplements',fmt(pub.games)],['Directional pair rows',fmt(pub.pairs)]];
+ $('cards').replaceChildren(...cards.map(([label,value])=>{const a=document.createElement('article');for(const [tag,text] of [['small',label],['strong',value]]){const child=document.createElement(tag);child.textContent=text;a.append(child)}return a}));
+ let head=[],rows=[],hint='';
+ const add=(ok,...cols)=>rows.push({ok,cols});
+ if(mode==='metrics'){
+  head=['Metric','Players','Coverage',...(r.merged?['Before merge','NBA only']:[]),'Group','Label or remaining source'];
+  hint='Counts use the per-game view. Filter to open items to see metrics without any values.';
+  for(const item of data.metrics){
+   const n=m?.counts[item.key];add(n>0,pretty(item.key),fmt(n),m?.players&&n!=null?(100*n/m.players).toFixed(1)+'%':'—',...(r.merged?[fmt(r.original.counts[item.key]),fmt(r.nba?.counts[item.key])]:[]),item.group,n?item.description:item.need);
+  }
+ }else if(mode==='requests'){
+  head=['Source','Split','Rows','Status','Last attempt'];
+  hint='Each row represents a distinct request. Empty responses, row limits and missing captures stay visible.';
+  for(const name of [...s.unrequested,...Object.keys(s.requests)].sort()){
+   const obj=s.requests[name]??{}, state=obj.state??'unrequested';
+   add(state==='populated'&&obj.last_status==='success',...name.split('/').map(pretty),fmt(obj.rows),pretty(state),obj.error||obj.last_status||'—');
+  }
+ }else if(mode==='history'){
+  head=['Season','Segment','NBA metrics','Merged metrics','Requests with data','Unrequested','Lineup limits'];
+  hint='The counts cover all seasons in the modern collection plan. Larger historical archives may contain additional data.';
+  for(const x of [...data.scopes].reverse()){
+   const res=data.react.find(a=>a.season===x.season&&a.segment===x.segment), counts=x.states;
+   add(counts.populated===x.expected,x.season,x.segment,fmt(res?.nba?.metrics),fmt(res?.merged?.metrics),fmt((counts.populated??0)+(counts.row_limit??0)),fmt(counts.unrequested??0),fmt(counts.row_limit??0));
+  }
+ }else if(mode==='games'){
+  head=['Feed','Games with rows','Published game files','Interpretation'];
+  hint='These counts refer to the NBA supplements. An event feed may legitimately have no entries in a game. The separate warehouse audit checks local v5 details.';
+  for(const key of ['base','advanced','misc','scoring','usage','shot_chart','dunk_tracking','handle_score']){
+   const n=pub.games_by_feed?.[key]??0,events=key==='dunk_tracking'||key==='handle_score';
+   add(n>0&&(events||n===pub.games),pretty(key),fmt(n),fmt(pub.games),events?'Counts games with recorded events':n>0&&n===pub.games?'Every published game has rows':'Check source coverage');
+  }
+ }else if(mode==='lineups'){
+  head=['Team','NBA ID','Five-player group verification'];
+  hint='A scoring mismatch allows pair minutes only. A minutes mismatch withholds the team.';
+  for(const [id,value] of Object.entries(pub.lineup_checks??{}))add(value==='verified',data.names[s.season+'|'+s.segment]?.[id]??'—',id,value);
+ }else{
+  head=['NBA game','Season','Home','Away','Official final','Player totals','Review'];
+  hint='The 25 previously disputed games are shown together across seasons. Scores list the home team first.';
+  for(const [id,g] of Object.entries(data.review)){
+   const ok=g.reconciled;add(ok,id,g.season,g.home.abbreviation,g.away.abbreviation,g.home.score+' – '+g.away.score,g.home.player_points+' – '+g.away.player_points,ok?'Eligible for local match':'Player-level correction needed');
+  }
+ }
+ $('hint').textContent=hint;
+ const tr=(cells,tag,ok)=>{const row=document.createElement('tr');cells.forEach((x,i)=>{const td=document.createElement(tag);td.textContent=x;if(i===0&&tag==='td')td.className=ok?'good':'warn';row.append(td)});return row};
+ $('head').replaceChildren(tr(head,'th'));
+ const q=$('query').value.toLowerCase().replaceAll('_',' '),f=$('filter').value;
+ const visible=rows.filter(a=>(!f||a.ok===(f==='present'))&&a.cols.join(' ').toLowerCase().includes(q));
+ $('body').replaceChildren(...visible.map(a=>tr(a.cols,'td',a.ok)));
+ if(!visible.length){const msg=tr(['No matching rows for this selection.'],'td',false);msg.firstChild.colSpan=head.length;$('body').append(msg)}
+ $('counter').textContent=fmt(visible.length)+' of '+fmt(rows.length)+' rows';
+ document.querySelector('.grid').scrollTop=0;
+ $('footer').textContent='NBA Stats · Through '+data.cutoff+' · SQLite integrity '+data.integrity+' · '+fmt(data.raw_rows_in_successes)+' archived rows';
+}
+render();
+</script>
+</html>

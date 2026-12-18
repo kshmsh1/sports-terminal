@@ -1,0 +1,537 @@
+{
+  "endpoint": "https://stats.nba.com/stats/boxscoretraditionalv3",
+  "parameters": {
+    "EndPeriod": 0,
+    "EndRange": 0,
+    "RangeType": 0,
+    "StartPeriod": 0,
+    "StartRange": 0
+  },
+  "games": {
+    "0022400147": {
+      "season": "2024-25",
+      "sha256": "619707306212f7fa4e1346e99486cd031c05cc648ac636815043b1fafc317196",
+      "home": {
+        "id": "1610612764",
+        "abbreviation": "WAS",
+        "score": 98,
+        "player_points": 98,
+        "players": 13,
+        "roster_points_sha256": "1b24860f4b95595d0456de2650a028179a9bf14bca436afa1b4828afca80aa2b"
+      },
+      "away": {
+        "id": "1610612748",
+        "abbreviation": "MIA",
+        "score": 118,
+        "player_points": 118,
+        "players": 13,
+        "roster_points_sha256": "2cf57369641f4531d6fd8e6046fb9e4c321a650695bf70481f9c1c8f9b566f84"
+      },
+      "reconciled": true
+    },
+    "0022400621": {
+      "season": "2024-25",
+      "sha256": "1cbeef06cb156015cf227ca1bd216581e6a623ff4ebd0a70263ab6ae758613d9",
+      "home": {
+        "id": "1610612754",
+        "abbreviation": "IND",
+        "score": 110,
+        "player_points": 110,
+        "players": 13,
+        "roster_points_sha256": "eae75f103f91ef2deda44776d9314cc69f6b5518f48a9f26adea1b8eb68cac96"
+      },
+      "away": {
+        "id": "1610612759",
+        "abbreviation": "SAS",
+        "score": 140,
+        "player_points": 140,
+        "players": 14,
+        "roster_points_sha256": "6365eecfa42cbc648e10140c338c36e02f9607ef80b170091d22af0c9ae71413"
+      },
+      "reconciled": true
+    },
+    "0022400633": {
+      "season": "2024-25",
+      "sha256": "3f990dd023d591947896546e271d998610ef7dd6c7a2560ee03d8accb59e4789",
+      "home": {
+        "id": "1610612759",
+        "abbreviation": "SAS",
+        "score": 98,
+        "player_points": 98,
+        "players": 15,
+        "roster_points_sha256": "9611c8c2ef9b3979de54eaf84c50e95f4fda66784729bc906967aae1c1de123b"
+      },
+      "away": {
+        "id": "1610612754",
+        "abbreviation": "IND",
+        "score": 136,
+        "player_points": 136,
+        "players": 13,
+        "roster_points_sha256": "2a75ca75c9b94bfd5e55ee3ba80ff65e46de5b5a41f26ddb4c15383506398fb2"
+      },
+      "reconciled": true
+    },
+    "0022401229": {
+      "season": "2024-25",
+      "sha256": "3891fced8f12af349a2df18d0a37a2716e455dacb8af6f39a7e356cae3a14363",
+      "home": {
+        "id": "1610612749",
+        "abbreviation": "MIL",
+        "score": 110,
+        "player_points": 110,
+        "players": 9,
+        "roster_points_sha256": "66f57aa532650d757350843c9496347ecbf90275e0f2dfa58e54dfcda3cd0c5d"
+      },
+      "away": {
+        "id": "1610612737",
+        "abbreviation": "ATL",
+        "score": 102,
+        "player_points": 102,
+        "players": 9,
+        "roster_points_sha256": "3d79a3c6c654e668e1c993ed0859375257ae07e094cc0953c2dbe72ea85278e9"
+      },
+      "reconciled": true
+    },
+    "0022401230": {
+      "season": "2024-25",
+      "sha256": "f672aa5222ff7779de0e3bbe0fbfbce2551a4e5bbbc655995e950cff4b01abaa",
+      "home": {
+        "id": "1610612760",
+        "abbreviation": "OKC",
+        "score": 111,
+        "player_points": 111,
+        "players": 10,
+        "roster_points_sha256": "52b3ca7468915bf3ced962e4c03fa22cd886e10f8fafac9ea69d81dd30438beb"
+      },
+      "away": {
+        "id": "1610612745",
+        "abbreviation": "HOU",
+        "score": 96,
+        "player_points": 96,
+        "players": 9,
+        "roster_points_sha256": "7c21c181d142d3d6511a861747e3f8fac3115e2652499c9895593db8110f9cf5"
+      },
+      "reconciled": true
+    },
+    "0022500147": {
+      "season": "2025-26",
+      "sha256": "5a7c648068250e6045106c9ed7d00a6af39a5aa9ab6c346c693a0930106e57c2",
+      "home": {
+        "id": "1610612765",
+        "abbreviation": "DET",
+        "score": 122,
+        "player_points": 122,
+        "players": 10,
+        "roster_points_sha256": "3b466824fb98341299ca0ebe3d301c3a84bbb8a12646fff7883f0a2e5e62a7ff"
+      },
+      "away": {
+        "id": "1610612742",
+        "abbreviation": "DAL",
+        "score": 110,
+        "player_points": 110,
+        "players": 10,
+        "roster_points_sha256": "b95c21f93bafcfdaf854628a9b93375d14676aaaa6629ec1c4cb21ff09483155"
+      },
+      "reconciled": true
+    },
+    "0022500578": {
+      "season": "2025-26",
+      "sha256": "090e504f045531b468292ff228504cf69c7f9f9fadf1ae06c61f490423ed4b93",
+      "home": {
+        "id": "1610612753",
+        "abbreviation": "ORL",
+        "score": 118,
+        "player_points": 118,
+        "players": 10,
+        "roster_points_sha256": "798e1d86ea02a209d928495fff9906228d6c226a353facfe99051113111a8cbf"
+      },
+      "away": {
+        "id": "1610612763",
+        "abbreviation": "MEM",
+        "score": 111,
+        "player_points": 111,
+        "players": 10,
+        "roster_points_sha256": "00e5bde7962a875943c913d0314ca5f67797544ad5747cf12ef18451b31c782b"
+      },
+      "reconciled": true
+    },
+    "0022500602": {
+      "season": "2025-26",
+      "sha256": "828f2c7961cd5f7fc9e77e2f0d3e92df52d89d08905d8b8aadae2ea4f6f50743",
+      "home": {
+        "id": "1610612763",
+        "abbreviation": "MEM",
+        "score": 126,
+        "player_points": 126,
+        "players": 11,
+        "roster_points_sha256": "6f2019198fae438d5678ed79fa934df64da4d14defe04c898784e3dc55e0d922"
+      },
+      "away": {
+        "id": "1610612753",
+        "abbreviation": "ORL",
+        "score": 109,
+        "player_points": 109,
+        "players": 12,
+        "roster_points_sha256": "adb8c8e94a6aef42a959f770411bf78beb047b5cedbe036192d83dc0e79f6a83"
+      },
+      "reconciled": true
+    },
+    "0022501229": {
+      "season": "2025-26",
+      "sha256": "cc804ec2ed6258ea767506b4a9edad6ee7c77661b0e9a6bcd3c3dbce3fe91b14",
+      "home": {
+        "id": "1610612753",
+        "abbreviation": "ORL",
+        "score": 120,
+        "player_points": 120,
+        "players": 11,
+        "roster_points_sha256": "c5e6781394a3896befb943f0d1ea64e308205f8904706a30ee202009ab08f4c1"
+      },
+      "away": {
+        "id": "1610612752",
+        "abbreviation": "NYK",
+        "score": 132,
+        "player_points": 132,
+        "players": 9,
+        "roster_points_sha256": "51214432c43005131afe0811daf3cfa45292383e0071c2f5b7a17edb17db3657"
+      },
+      "reconciled": true
+    },
+    "0022501230": {
+      "season": "2025-26",
+      "sha256": "79d5c0fbe41aba5e7aa6fc962eb05835489d080b49dd8d343765a757e5bfa330",
+      "home": {
+        "id": "1610612760",
+        "abbreviation": "OKC",
+        "score": 109,
+        "player_points": 109,
+        "players": 10,
+        "roster_points_sha256": "2b7eb6d5823af9e87d26e06e651b1ccc1887e4eb0a6c06c429426c9b9191f2d4"
+      },
+      "away": {
+        "id": "1610612759",
+        "abbreviation": "SAS",
+        "score": 111,
+        "player_points": 111,
+        "players": 9,
+        "roster_points_sha256": "9bc0071aaeb0c56b3fa3932284c32420b94cff88d7c64a0ce3b6e0a0c9142e2e"
+      },
+      "reconciled": true
+    },
+    "0026000172": {
+      "season": "1960-61",
+      "sha256": "b271b1669d48b3dcb7db90a59aae71beab78fe600890e911a55722988e1cfee6",
+      "home": {
+        "id": "1610612738",
+        "abbreviation": "BOS",
+        "score": 123,
+        "player_points": 123,
+        "players": 10,
+        "roster_points_sha256": "05176eb2b8928c8d17839cf649bd413dddb9e9834eccedc09d810ffaf8dcefe7"
+      },
+      "away": {
+        "id": "1610612744",
+        "abbreviation": "PHW",
+        "score": 121,
+        "player_points": 123,
+        "players": 9,
+        "roster_points_sha256": "534e555f2337c576dfb34c453fdeee9976116b820d3fee8e614f0810c4a71d8d"
+      },
+      "reconciled": false
+    },
+    "0026000231": {
+      "season": "1960-61",
+      "sha256": "5880f8f2b66a871e3644353af910f1bc442271af05139b5ca3f559bcd4671a12",
+      "home": {
+        "id": "1610612737",
+        "abbreviation": "STL",
+        "score": 127,
+        "player_points": 127,
+        "players": 10,
+        "roster_points_sha256": "fa109a7444fa20b708de6ae4987ccd4630a83dadbb99916acdcb20c1315ff1ff"
+      },
+      "away": {
+        "id": "1610612744",
+        "abbreviation": "PHW",
+        "score": 124,
+        "player_points": 136,
+        "players": 9,
+        "roster_points_sha256": "21610ed450e0db8bd0a98e162e7bec924031dd957e2fb3e635aecc757d5bd943"
+      },
+      "reconciled": false
+    },
+    "0026000296": {
+      "season": "1960-61",
+      "sha256": "e7b4b0e8ffb90ce2a8af75e69addd07ce991e1e8491e16a8106ab06f474d4837",
+      "home": {
+        "id": "1610612737",
+        "abbreviation": "STL",
+        "score": 104,
+        "player_points": 102,
+        "players": 11,
+        "roster_points_sha256": "44a2be548de789a920eb107b598faec181bb61a24e4d70b9be6e022445e776eb"
+      },
+      "away": {
+        "id": "1610612765",
+        "abbreviation": "DET",
+        "score": 102,
+        "player_points": 102,
+        "players": 9,
+        "roster_points_sha256": "ed8836b42a44c04d3ee1265d1e824341ea9eda29984d1ad2b30c456b3d4df1ff"
+      },
+      "reconciled": false
+    },
+    "0026000316": {
+      "season": "1960-61",
+      "sha256": "966c7f797ce3d13ddbb190ad39e2d541937fb5d21bcde7496dacbae45a947165",
+      "home": {
+        "id": "1610612752",
+        "abbreviation": "NYK",
+        "score": 106,
+        "player_points": 123,
+        "players": 11,
+        "roster_points_sha256": "d7a6f3f8bb2e6d382f810962d6764d896da830d8c55bbe7d2a17aa288d93c7a2"
+      },
+      "away": {
+        "id": "1610612765",
+        "abbreviation": "DET",
+        "score": 120,
+        "player_points": 120,
+        "players": 8,
+        "roster_points_sha256": "0cda84a3d5e7c35beeeca50d9135cc834ba329e47e05a8eba47a7ebade7517df"
+      },
+      "reconciled": false
+    },
+    "0027000380": {
+      "season": "1970-71",
+      "sha256": "f7e96b584837e70f6fccc1951f924ee190cf384d652276f3cf68e386cf12f076",
+      "home": {
+        "id": "1610612755",
+        "abbreviation": "PHL",
+        "score": 123,
+        "player_points": 123,
+        "players": 9,
+        "roster_points_sha256": "1fb346ede5c2cbe6ceb5ac465defd9b03046320bd0149d0dcde67cad9735a0b8"
+      },
+      "away": {
+        "id": "1610612756",
+        "abbreviation": "PHX",
+        "score": 112,
+        "player_points": 134,
+        "players": 9,
+        "roster_points_sha256": "d901a45d9b63cd695b8a33a00b6b93a755e6c704ab34dec36beee4907b4f1a5b"
+      },
+      "reconciled": false
+    },
+    "0027000575": {
+      "season": "1970-71",
+      "sha256": "475934ae7d4bd30620f20bccae9b1db6906a083f2b0c1ad3e55d8f5bc81a79bd",
+      "home": {
+        "id": "1610612764",
+        "abbreviation": "BLT",
+        "score": 107,
+        "player_points": 115,
+        "players": 9,
+        "roster_points_sha256": "5b3fee7cc0a3bfcbee3c604a7ffcdc0e3a25675241cd9d1bdefcf9e5f3219d2c"
+      },
+      "away": {
+        "id": "1610612747",
+        "abbreviation": "LAL",
+        "score": 114,
+        "player_points": 114,
+        "players": 8,
+        "roster_points_sha256": "bb22f36cd1503ccd6fb4a73f20a7d6417b7e9aab000bab58afe34f4f67428e57"
+      },
+      "reconciled": false
+    },
+    "0027500484": {
+      "season": "1975-76",
+      "sha256": "9a55f8ad3fe0589a8686382fa51a73d6891b008a6bdcdea28ab997107d5b18a0",
+      "home": {
+        "id": "1610612757",
+        "abbreviation": "POR",
+        "score": 108,
+        "player_points": 137,
+        "players": 11,
+        "roster_points_sha256": "a844145bf06482f152e96de941132bb898d5ff262d6b8ac025b6b1b32fb363e9"
+      },
+      "away": {
+        "id": "1610612760",
+        "abbreviation": "SEA",
+        "score": 122,
+        "player_points": 122,
+        "players": 12,
+        "roster_points_sha256": "08ff2e8f64b856a8f414ff3d4a1ba22147c47d01706f7930be9a07911d29fdea"
+      },
+      "reconciled": false
+    },
+    "0027500694": {
+      "season": "1975-76",
+      "sha256": "696780fb2aa01c9deb5d5a0d4753bfb63cbb5b89097b1a526c9f1f993004ff7b",
+      "home": {
+        "id": "1610612741",
+        "abbreviation": "CHI",
+        "score": 97,
+        "player_points": 97,
+        "players": 8,
+        "roster_points_sha256": "3d91d305df6a6dc7083e05344a5c52ea5422f72c013c706b0b985a4271f26cc7"
+      },
+      "away": {
+        "id": "1610612765",
+        "abbreviation": "DET",
+        "score": 93,
+        "player_points": 101,
+        "players": 11,
+        "roster_points_sha256": "f5eaed2f0378fa29d8d195be30120222de98226ec99450ae32233bcc1ed10484"
+      },
+      "reconciled": false
+    },
+    "0027500728": {
+      "season": "1975-76",
+      "sha256": "d738602d120cff2098d482af90f1f3b911426d1754dd5c2a744b3d0dcd418c72",
+      "home": {
+        "id": "1610612745",
+        "abbreviation": "HOU",
+        "score": 110,
+        "player_points": 110,
+        "players": 8,
+        "roster_points_sha256": "c57bd8d124cba9674cc5acf6169358404b8d8d26b6526642e9c508584d76b5c9"
+      },
+      "away": {
+        "id": "1610612765",
+        "abbreviation": "DET",
+        "score": 99,
+        "player_points": 113,
+        "players": 12,
+        "roster_points_sha256": "bd9b501d72cf91bbf3175cc92b655cc6e3276c97d66b8dd24c1a109092c11819"
+      },
+      "reconciled": false
+    },
+    "0027500735": {
+      "season": "1975-76",
+      "sha256": "81c739484a41a4b46c25da80a5cbf21da6cba4926cb269c3032f84d4d767eb30",
+      "home": {
+        "id": "1610612762",
+        "abbreviation": "NOJ",
+        "score": 112,
+        "player_points": 112,
+        "players": 10,
+        "roster_points_sha256": "84ab70b49fe0334b25d25ddff204b5d3f2fea84432d027691b7beeb0c0f4b233"
+      },
+      "away": {
+        "id": "1610612765",
+        "abbreviation": "DET",
+        "score": 105,
+        "player_points": 119,
+        "players": 13,
+        "roster_points_sha256": "2a5fb0ca28415ee24b8e2436698155007f9f9facf67ff6ad3f76b14de90aa958"
+      },
+      "reconciled": false
+    },
+    "0027600088": {
+      "season": "1976-77",
+      "sha256": "54d7935b8c280c38a0c7cde32b9af6fd7530ae10dc9dd9caa8772319a0a97572",
+      "home": {
+        "id": "1610612737",
+        "abbreviation": "ATL",
+        "score": 107,
+        "player_points": 107,
+        "players": 10,
+        "roster_points_sha256": "e9afcd95be082dca797ac6efd03e7d7bcea5d04ba7a8af0837b57ae48ca74bbf"
+      },
+      "away": {
+        "id": "1610612739",
+        "abbreviation": "CLE",
+        "score": 97,
+        "player_points": 112,
+        "players": 13,
+        "roster_points_sha256": "27b249e1568b08132f8140ce4e691decbfc8c0165f74f4a1c7c7fb2fc350ab6d"
+      },
+      "reconciled": false
+    },
+    "0027600187": {
+      "season": "1976-77",
+      "sha256": "56a88d92235821c689e891724a49f810f0c8b5cf7921f20d2e8f7282fcf40a17",
+      "home": {
+        "id": "1610612743",
+        "abbreviation": "DEN",
+        "score": 122,
+        "player_points": 122,
+        "players": 10,
+        "roster_points_sha256": "37a26da124d896906d2b3046620edf82e5b63adb05a0de9a7af95dcbacf2ed33"
+      },
+      "away": {
+        "id": "1610612754",
+        "abbreviation": "IND",
+        "score": 113,
+        "player_points": 122,
+        "players": 10,
+        "roster_points_sha256": "5f2e842941b50ba57e421a7670ef84334f0f13838eed0151e6d7c39c8d703fba"
+      },
+      "reconciled": false
+    },
+    "0027600221": {
+      "season": "1976-77",
+      "sha256": "6567206390f3fb4be964656c148cd567cf2a948bfb625c0fe86ba5122a5214d6",
+      "home": {
+        "id": "1610612754",
+        "abbreviation": "IND",
+        "score": 112,
+        "player_points": 112,
+        "players": 10,
+        "roster_points_sha256": "f54ed7d4afd48b400b91211d24bdb892d38ebc53d80295d9d5c371da93bbfad5"
+      },
+      "away": {
+        "id": "1610612739",
+        "abbreviation": "CLE",
+        "score": 109,
+        "player_points": 126,
+        "players": 11,
+        "roster_points_sha256": "819325a051ff65807817cf6229e029d6d1d8864b23a615404d76b27d696ee993"
+      },
+      "reconciled": false
+    },
+    "0027600668": {
+      "season": "1976-77",
+      "sha256": "13c4183c282caaa2e9c9a64dcfcebe8f6c523f0551146de7677f2508c94b2cc2",
+      "home": {
+        "id": "1610612765",
+        "abbreviation": "DET",
+        "score": 92,
+        "player_points": 120,
+        "players": 9,
+        "roster_points_sha256": "055da6363a8760f0d335f7a5dc605a8cd4d544a3bda3b96d150cd715d6b52a52"
+      },
+      "away": {
+        "id": "1610612738",
+        "abbreviation": "BOS",
+        "score": 94,
+        "player_points": 94,
+        "players": 10,
+        "roster_points_sha256": "b0d0bfe5b4beef5850e42f2e3e005d25cead81e46e5e760e49fba115d5d9f2cc"
+      },
+      "reconciled": false
+    },
+    "0027603009": {
+      "season": "1976-77",
+      "sha256": "9704590a03f49183c5e347a1bbc013a9426a76e376c5d99160d4fcd8a9923666",
+      "home": {
+        "id": "1610612739",
+        "abbreviation": "CLE",
+        "score": 94,
+        "player_points": 107,
+        "players": 12,
+        "roster_points_sha256": "110f20f7472a6e4c89d1a770e59864bca901bb3c2d9465fa04cbb6c7b6f9d1a9"
+      },
+      "away": {
+        "id": "1610612737",
+        "abbreviation": "ATL",
+        "score": 95,
+        "player_points": 95,
+        "players": 10,
+        "roster_points_sha256": "173ffbf9c394452643af8dc88d37bec86a995d5864daada76b1ff6b47d1a540b"
+      },
+      "reconciled": false
+    }
+  }
+}

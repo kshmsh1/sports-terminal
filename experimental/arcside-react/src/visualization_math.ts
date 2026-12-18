@@ -1,7 +1,8 @@
 // Phase 3 Visualization Studio -- source-based deterministic selection and OLS.
 // These functions never create fallback NBA values for missing metrics.
 import type {MetricKey,Row} from './engine';
-import type {RateBasis} from './data';
+import type {RateBasis,JsonRow} from './data';
+import {advancedMetricCatalog,rateSensitiveKeys} from './advancedCatalog';
 
 export type ChartKind='scatter'|'bubble'|'bar'|'histogram'|'box'|'cumulative'|'radar';
 export type ColorBy='Team'|'Position'|'None';
@@ -35,19 +36,25 @@ export function sourceHasMetric(row:Row,key:MetricKey,basis:RateBasis='perGame')
  if(v===null||!Number.isFinite(v))return false;
  if(key==='gp')return true;
  const raw=row.raw;
- const minute=raw.minutes??raw.mp??raw.minutes_per_game??raw.mpg;
+ const aligned=(raw.modern_base??{}) as JsonRow;
+ const supplied=(raw.modern??{}) as JsonRow;
+ const catalog=advancedMetricCatalog[key];
+ // Catalog-native rates are already in their documented native basis.
+ if(catalog&&!rateSensitiveKeys.has(catalog.engine??'')&&Number.isFinite(supplied[key]))return true;
+ const observed={...aligned,...Object.fromEntries(Object.entries(raw).filter(([,v])=>v!=null&&v!==''))};
+ const minute=observed.minutes??observed.mp??observed.minutes_per_game??observed.mpg;
  const n=minute===null||minute===undefined?null:Number(minute);
  if((basis==='per36'||basis==='per48')&&(n===null||!Number.isFinite(n)||n<=0))return false;
  if((basis==='per75'||basis==='per100')&&!(n!==null&&Number.isFinite(n)&&n>0)&&
-  raw.field_goal_attempts==null&&raw.fga==null)return false;
+  observed.field_goal_attempts==null&&observed.fga==null)return false;
  const aliases=sourceFields[key];
- if(aliases&&!aliases.some(a=>raw[a]!==undefined&&raw[a]!==null))return false;
+ if(aliases&&!aliases.some(a=>observed[a]!==undefined&&observed[a]!==null))return false;
  if(key==='ts_pct'||key==='efg_pct'){
-  if(!((raw.points!=null&&raw.field_goal_attempts!=null)||
-   raw.true_shooting_percentage!=null||raw.effective_field_goal_percentage!=null))return false;
+  if(!((observed.points!=null&&observed.field_goal_attempts!=null)||
+   observed.true_shooting_percentage!=null||observed.effective_field_goal_percentage!=null))return false;
  }
  if(key==='game_score_proxy'&&
-  (raw.points==null||raw.rebounds==null||raw.assists==null))return false;
+  (observed.points==null||observed.rebounds==null||observed.assists==null))return false;
  return true;
 }
 

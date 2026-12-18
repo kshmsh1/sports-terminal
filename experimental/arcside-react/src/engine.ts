@@ -1,6 +1,7 @@
 import type { JsonRow, RateBasis, SeasonSnapshot } from './data';
 
-export type MetricKey = 'gp'|'min'|'age'|'pts'|'ast'|'reb'|'oreb'|'dreb'|'stl'|'blk'|'tov'|'pf'|
+export const modernKeys=['pace','net_rating','usage','on_off','deflections_pg','touches_pg','drive_ppg','potential_apg','offensive_gravity','isolation_ppp','rim_fg_pct'] as const;
+export type MetricKey = typeof modernKeys[number]| 'gp'|'min'|'age'|'pts'|'ast'|'reb'|'oreb'|'dreb'|'stl'|'blk'|'tov'|'pf'|
  'fgm'|'fga'|'fg_pct'|'two_pm'|'two_pa'|'two_pct'|'three_pm'|'three_pa'|'three_pct'|'ftm'|'fta'|
  'ft_pct'|'ts_pct'|'efg_pct'|'points_per_shot'|'ast_tov'|'three_rate'|'ft_rate'|'plus_minus'|'bpm'|
  'game_score_proxy'|'stocks'|'defense_events'|'possessions_proxy'|'scoring_load';
@@ -8,6 +9,9 @@ export interface Row { id: string; player: string; team: string; position: strin
   values: Record<MetricKey, number | null>; percentiles: Partial<Record<MetricKey, number>>; }
 export interface Metric { key: MetricKey; label: string; format?: 'int'|'percent'|'signed'; higher?: boolean }
 export const metrics: Metric[] = [
+  ['pace','Pace'],['net_rating','Net rating','signed'],['usage','Usage','percent'],['on_off','On/off','signed'],
+  ['deflections_pg','Deflections/G'],['touches_pg','Touches/G'],['drive_ppg','Drive PTS/G'],
+  ['potential_apg','Potential AST/G'],['offensive_gravity','Gravity'],['isolation_ppp','Isolation PPP'],['rim_fg_pct','Rim FG%','percent'],
   ['gp','GP','int'],['min','MIN'],['age','AGE'],['pts','PTS'],['ast','AST'],['reb','REB'],
   ['oreb','OREB'],['dreb','DREB'],['stl','STL'],['blk','BLK'],['tov','TOV'],['pf','PF'],
   ['fgm','FGM'],['fga','FGA'],['fg_pct','FG%','percent'],['two_pm','2PM'],['two_pa','2PA'],
@@ -21,7 +25,7 @@ export const metrics: Metric[] = [
   higher: !['tov','pf'].includes(key!)}));
 export const overviewKeys: MetricKey[]=['gp','min','age','pts','ast','reb','tov','ts_pct','plus_minus','bpm'];
 export const advancedKeys: MetricKey[]=['gp','min','possessions_proxy','scoring_load','ts_pct','efg_pct','ast_tov','bpm','game_score_proxy'];
-export const scatterKeys: MetricKey[]=['pts','ast','reb','stl','blk','ts_pct','efg_pct','bpm','plus_minus','game_score_proxy','stocks'];
+export const scatterKeys: MetricKey[]=['pts','ast','reb','stl','blk','ts_pct','efg_pct','bpm','plus_minus','game_score_proxy','stocks',...modernKeys];
 export const bases: {value:RateBasis;label:string}[] = [
  {value:'perGame',label:'Per Game'},{value:'per36',label:'Per 36'},{value:'per48',label:'Per 48'},
  {value:'per75',label:'Per 75 Poss'},{value:'per100',label:'Per 100 Poss'},{value:'totals',label:'Totals'}
@@ -32,16 +36,21 @@ function value(obj: JsonRow, keys: string[]): unknown {
   return null;
 }
 function number(x: unknown): number | null {
-  if(typeof x === 'boolean' || x === null || x === undefined || x === '') return null;
+  if(typeof x === 'boolean' || x === null || x === undefined || (typeof x === 'string' && x.trim() === '')) return null;
   const n = typeof x === 'number' ? x : Number(String(x).replaceAll(',','').replaceAll('%',''));
   return Number.isFinite(n) ? n : null;
 }
-function firstNumber(obj: JsonRow, ...keys: string[]): number|null {return number(value(obj,keys));}
+function firstNumber(obj: JsonRow, ...keys: string[]): number|null {
+ for(const key of keys){const n=number(obj[key]);if(n!==null)return n;}
+ return null;
+}
 function total(raw:JsonRow, gp:number|null, totals:string[], perGame:string[]):number|null {
  const direct=firstNumber(raw,...totals);
  if(direct!==null)return direct;
  const per=firstNumber(raw,...perGame);
- return per!==null && gp!==null ? per*gp : null;
+ // Prefer exact, sample-aligned NBA totals over rounded per-game reconstruction.
+ const base=number((raw.modern_base as JsonRow|undefined)?.[totals[0]]);
+ return base??(per!==null && gp!==null ? per*gp : null);
 }
 function ratio(a:number|null,b:number|null):number|null {
  return a===null||b===null||b<=0?null:a/b;
@@ -65,7 +74,7 @@ function position(raw:JsonRow,profile:JsonRow):string {
  return original || '—';
 }
 export function normalize(raw:JsonRow, profile:JsonRow, basis:RateBasis):Row {
- const gp=firstNumber(raw,'games','gp','g'), min=total(raw,gp,['minutes','mp'],['minutes_per_game','mpg']);
+ const gp=firstNumber(raw,'games','gp','g')??number((raw.modern_base as JsonRow|undefined)?.games), min=total(raw,gp,['minutes','mp'],['minutes_per_game','mpg']);
  const pts=total(raw,gp,['points','pts'],['points_per_game','ppg']);
  const ast=total(raw,gp,['assists','ast'],['assists_per_game','apg']);
  const reb=total(raw,gp,['rebounds','trb','reb'],['rebounds_per_game','rpg']);
@@ -104,7 +113,13 @@ export function normalize(raw:JsonRow, profile:JsonRow, basis:RateBasis):Row {
  const efgPct=ratioOrSource(raw,fgm!==null&&threePm!==null?fgm+.5*threePm:null,fga,
    ['effective_field_goal_percentage','efg_pct']);
  const id=String(value(raw,['player_id','id','slug'])??'');
+ const extra=raw.modern as JsonRow|undefined;
+ const modern=Object.fromEntries(modernKeys.map(k=>{
+  const v=firstNumber(raw,k)??number(extra?.[k]);
+  return [k,v!==null&&(k==='usage'||k==='rim_fg_pct')&&Math.abs(v)>1?v/100:v];
+ })) as Record<typeof modernKeys[number],number|null>;
  const values:Row['values']={
+  ...modern,
   gp, min:scaled(min),age:firstNumber(raw,'age')??firstNumber(profile,'age'),
   pts:scaled(pts),ast:scaled(ast),reb:scaled(reb),oreb:scaled(oreb),dreb:scaled(dreb),
   stl:scaled(stl),blk:scaled(blk),tov:scaled(tov),pf:scaled(pf),fgm:scaled(fgm),fga:scaled(fga),
