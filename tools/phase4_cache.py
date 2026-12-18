@@ -95,12 +95,22 @@ def normalize(params):
     for key, value in params.items():
         value = "" if value is None else str(value).lower()
         key = key.lower()
+        if key == "seasonyear":
+            key = "season"
         if not value or (key in ("teamid","poround","period","month","opponentteamid","lastngames","oppteamid","playerid","twoway","activeroster") and value=="0"):
             continue
         if (key in ("rank","paceadjust","plusminus") and value=="n") or (key=="generalrange" and value=="overall"):
             continue
+        if key in result and result[key] != value:
+            raise ValueError("Conflicting parameter aliases: " + key)
         result[key] = value
     return result
+
+
+def parameter_diff(expected, actual):
+    a, b = normalize(expected), normalize(actual)
+    return {k: {"expected": a.get(k), "actual": b.get(k)}
+            for k in sorted(a.keys() | b.keys()) if a.get(k) != b.get(k)}
 
 
 def recover(c, path, plans, version, static, start, report):
@@ -133,8 +143,18 @@ def recover(c, path, plans, version, static, start, report):
                 s,t,k = r["season"],r["season_type"],r["variant_key"]
                 v = next(v for v in p.variants if v["key"]==k)
                 kw,_,errors = c.resolve_kwargs(c._endpoint_class(p),s,t,v,30)
-                if errors or c.semantic(kw)!=c.semantic(json.loads(r["kwargs_json"])):
-                    raise ValueError("Changed parameters")
+                old_kw = json.loads(r["kwargs_json"])
+                if errors:
+                    raise ValueError("Changed parameters: " + repr(errors))
+                if c.semantic(kw) != c.semantic(old_kw):
+                    try:
+                        old_wire = c.wire_request(p, c._endpoint_class(p), old_kw)
+                        new_wire = c.wire_request(p, c._endpoint_class(p), kw)
+                        diff = parameter_diff(new_wire[1], old_wire[1])
+                        if old_wire[0] != new_wire[0] or diff:
+                            raise ValueError("Changed parameters: " + repr(diff))
+                    except TypeError as exc:
+                        raise ValueError("Changed parameters: " + str(exc)) from exc
                 if c.cached(db,p,s,t,k,kw):
                     continue
                 if r["row_count"]==0:
@@ -191,9 +211,12 @@ def recover(c, path, plans, version, static, start, report):
                             params = obj["parameters"]
                             if not isinstance(params,dict) or not params:
                                 raise ValueError("Missing capture parameters")
-                            if any(normalize(expected).get(a)!=b and not (a in ("seasonyear","season") and b==s)
-                                   for a,b in normalize(params).items()):
-                                raise ValueError("Unexpected capture filters")
+                            expected_normalized = normalize(expected)
+                            unexpected = {a: {"actual": b, "expected": expected_normalized.get(a)}
+                                          for a,b in normalize(params).items()
+                                          if expected_normalized.get(a) != b}
+                            if unexpected:
+                                raise ValueError("Unexpected capture filters: " + repr(unexpected))
                             table, = obj["tables"]
                             if table["name"]!=spec["result_set"]:
                                 raise ValueError("Unexpected dataset")
@@ -213,7 +236,7 @@ def recover(c, path, plans, version, static, start, report):
         db.execute("""UPDATE nba_api_collection_runs SET completed_at=?,status=?,request_count=?,success_count=?
             WHERE run_id=?""",(c.now_iso(),"partial" if rejected else "success",n,n,run))
         db.commit()
-    reasons = dict(collections.Counter(reason for _,reason in rejected))
+    reasons = dict(collections.Counter(reason.split(":",1)[0] for _,reason in rejected))
     report.parent.mkdir(parents=True,exist_ok=True)
     report.write_text(json.dumps(dict(changes=changes,rejected=rejected,rejected_by_reason=reasons),indent=2))
     return dict(reused=n,empty=len(changes)-n,rejected=len(rejected),rejected_by_reason=reasons)

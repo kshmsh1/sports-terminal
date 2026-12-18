@@ -897,11 +897,21 @@ def index_facts(db, request_id):
         seen = {}
         for row in rows:
             fact = fact_key(row, kwargs)
-            if fact[0] == "event":
-                digest = hashlib.sha256(row["payload_json"].encode()).digest()
-                if seen.get(fact) == digest:
-                    continue  # Raw duplicate retained once per original row, one event fact.
-                seen[fact] = digest
+            identity = (row["dataset"], *fact[:2])
+            digest = hashlib.sha256(row["payload_json"].encode()).digest()
+            prior = seen.get(identity)
+            if prior:
+                if prior[0] == digest and prior[2] == fact:
+                    # Preserve the original raw rows, but index one observation.
+                    continue
+                old = db.execute("""SELECT payload_json FROM nba_api_raw_rows
+                    WHERE request_id=? AND dataset=? AND row_number=?""",
+                    (request_id, row["dataset"], prior[1])).fetchone()
+                a, b = json.loads(old[0]), json.loads(row["payload_json"])
+                fields = sorted(k for k in a.keys() | b.keys() if a.get(k) != b.get(k))
+                raise ValueError(f"Conflicting fact identity: {identity!r}; rows "
+                                 f"{prior[1]}, {row['row_number']}; differing fields {fields}")
+            seen[identity] = (digest, row["row_number"], fact)
             yield (request_id, row["dataset"], row["row_number"], *fact)
     db.executemany("INSERT INTO nba_api_fact_keys VALUES(?,?,?,?,?,?,?)", keys())
 

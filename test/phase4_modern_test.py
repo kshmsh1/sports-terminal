@@ -219,8 +219,17 @@ class Warehouse(unittest.TestCase):
         self.save("d",dict(dunks=[item,item,dict(item,gameClockTime="1:01")]), PLAN["dunk_tracking"],"default")
         self.assertEqual(self.db.execute("SELECT COUNT(*) FROM nba_api_raw_rows").fetchone()[0],3)
         self.assertEqual(self.db.execute("SELECT COUNT(*) FROM nba_api_fact_keys").fetchone()[0],2)
-        with self.assertRaises(sqlite3.IntegrityError):
+        with self.assertRaisesRegex(ValueError,"Conflicting fact identity"):
             self.save("e",dict(dunks=[item,dict(item,dunkScore=9)]),PLAN["dunk_tracking"],"default")
+
+    def test_identical_season_rows_and_conflicting_observations(self):
+        row = dict(PLAYER_ID=1, TEAM_ID=2, GP=10, PTS=18, FGA=9)
+        self.save("dup",source([row,row]))
+        self.assertEqual(self.db.execute("SELECT count(*) FROM nba_api_raw_rows").fetchone()[0],2)
+        self.assertEqual(self.db.execute("SELECT count(*) FROM nba_api_fact_keys").fetchone()[0],1)
+        with self.assertRaisesRegex(ValueError,"differing fields.*PTS"):
+            self.save("bad",source([row,dict(row,PTS=19)]))
+        self.assertEqual(self.db.execute("SELECT count(*) FROM nba_api_requests").fetchone()[0],1)
 
     def test_newest_success_and_content_addressed_publication(self):
         for rid,points in (("z",24),("a",18)):

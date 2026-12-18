@@ -11,7 +11,7 @@ const rawNumber=(v:unknown):number|null=>{
  if(v===null||v===undefined||typeof v==='boolean')return null;
  // Match original Dart NbaTerminalMetricResolver._number normalization.
  const cleaned=String(v).replaceAll(',','').replaceAll('%','')
-  .replaceAll('lb','').replaceAll('lbs','').replaceAll('in','').trim();
+  .replaceAll('lbs','').replaceAll('lb','').replaceAll('in','').trim();
  if(cleaned==='')return null;
  const n=Number(cleaned);
  return Number.isFinite(n)?n:null;
@@ -30,29 +30,29 @@ function indexed(raw:Row['raw']){
  }
  return lookup;
 }
-export function metricValue(row:Row,metricKey:string):number|null{
+export function metricInputs(row:Row,metricKey:string){
  const metric=advancedMetricCatalog[metricKey];
- if(!metric)return null;
- // Flutter reference resolver checks source-native aliases BEFORE computed engine values.
- // Normalize punctuation/casing in source keys as the Dart catalog resolver does.
-
+ if(!metric)return {canonical:null,engine:null,modern:null,alias:null};
+ let canonical:number|null=null,selectedAlias:string|null=null;
  for(const alias of metric.raw){
-  let v=rawNumber(row.raw[alias]);
-  if(v===null){
-   const match=indexed(row.raw).get(norm(alias));
-   if(match)v=rawNumber(row.raw[match]);
-  }
-  if(v!==null)return metric.format==='percent'&&Math.abs(v)>1?v/100:v;
+  const match=rawNumber(row.raw[alias])!==null?alias:indexed(row.raw).get(norm(alias));
+  if(!match)continue;
+  const raw=row.raw[match],v=rawNumber(raw);
+  if(v===null)continue;
+  canonical=metric.format==='percent'&&(String(raw).includes('%')||Math.abs(v)>1)?v/100:v;
+  selectedAlias=match;
+  break;
  }
- if(metric.engine && nativeEngineKeys.has(metric.engine as MetricKey)){
-  const engine=row.values[metric.engine as MetricKey];
-  if(engine!=null)return engine;
- }
- // Flutter only falls back to engine row.value(key), not arbitrary raw[key].
- // Source-native fields must have declared catalog aliases; avoid falsely
- // populating fields that Flutter genuinely considers unavailable.
+ const value=metric.engine&&nativeEngineKeys.has(metric.engine as MetricKey)?row.values[metric.engine as MetricKey]:null;
  const extra=(row.raw.modern as Record<string,unknown>|undefined)?.[metricKey];
- if(typeof extra==='number'&&Number.isFinite(extra))return extra;
+ return {canonical,alias:selectedAlias,engine:typeof value==='number'&&Number.isFinite(value)?value:null,
+         modern:typeof extra==='number'&&Number.isFinite(extra)?extra:null};
+}
+export function metricValue(row:Row,metricKey:string):number|null{
+ if(!advancedMetricCatalog[metricKey])return null;
+ const inputs=metricInputs(row,metricKey);
+ const direct=inputs.canonical??inputs.engine??inputs.modern;
+ if(direct!==null)return direct;
  // Explicit Flutter catalog fallbacks; missing inputs remain missing.
  if(metricKey==='pps'){
   const p=row.values.pts,a=row.values.fga;

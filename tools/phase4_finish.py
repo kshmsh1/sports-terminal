@@ -131,6 +131,8 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--online", action="store_true", help="Resume missing NBA requests, stopping on a network failure")
     mode.add_argument("--offline", action="store_true", help="Use the existing SQLite data and optional snapshot only")
+    parser.add_argument("--latest-only", action="store_true", help="Restrict online requests to 2025-26; local backfill is unchanged")
+    parser.add_argument("--historical-events", action="store_true", help="Rebuild verified historical PBP pairs offline")
     parser.add_argument("--backfill", action="store_true", help="Expand historical years to the complete plan")
     parser.add_argument("--event-backfill",action="store_true",help="Collect missing verified 2025-26 CDN PBP and boxscores after modern feeds")
     parser.add_argument("--full-lineups", action="store_true", help="Fetch capped lineup families separately by team")
@@ -161,12 +163,14 @@ def main():
         priority = ("league_player_stats","league_team_stats","player_game_logs","gravity",
                     "leverage","shot_quality","defense_overall","tracking","shot_locations",
                     "shot_chart","lineups","on_off")
-        early = [p for key in priority for p in plans if p.key==key]
+        early = [p for key in priority for p in plans if p.key==key and key not in ("lineups", "shot_chart", "on_off")]
+        early += [dataclasses.replace(p, variants=tuple(v for v in p.variants if v["key"]=="5_base"))
+                  for p in plans if p.key=="lineups"]
         # Both segments get a priority endpoint before moving to the next feed.
         tasks = [([p], [LATEST], BOTH) for p in early] + [(plans, [LATEST], BOTH)]
-        if args.backfill:
+        if args.backfill and not args.latest_only:
             tasks.append((plans, list(reversed(years[:-1])), BOTH))
-        elif not source:
+        elif not source and not args.latest_only:
             core = [dataclasses.replace(p,variants=tuple(v for v in p.variants if
                     v["key"]=="advanced" or (v["key"]=="base" and p.key=="league_player_stats")))
                     for p in plans if p.key in ("league_player_stats","league_team_stats")]
@@ -196,9 +200,10 @@ def main():
             {"exports":providers,"canonical":local_providers},indent=2).encode())
         print("Alternative provider exports",providers,flush=True)
         failed |= any("error" in row for row in providers)
+        identities=phase4_publish_modern.identity_map(args.history)
         for scope in db.execute("""SELECT DISTINCT season,season_type FROM nba_api_active
             WHERE season<=? AND endpoint_key<>'combine' ORDER BY season,season_type""", (LATEST,)).fetchall():
-            result = phase4_publish_modern.publish(db,args.static,tuple(scope))
+            result = phase4_publish_modern.publish(db,args.static,tuple(scope),identities)
             print(*scope, "players", result.get("players"), "games",result.get("games"), flush=True)
     canonical = None
     try:
@@ -206,6 +211,14 @@ def main():
     except Exception as exc:
         print(f"Historical warehouse verification failed: {exc}",file=sys.stderr)
         failed = True
+    if args.historical_events:
+        if args.history.is_file():
+            subprocess.run([sys.executable, str(c.ROOT/"tools/phase4_materialize_with_without.py"),
+                            "--database", str(args.history), "--static", str(args.static),
+                            "--report", str(args.report/"phase4-historical-pairs.json"), "--publish"], check=True)
+        else:
+            print("Historical PBP unavailable: canonical warehouse missing", flush=True)
+            failed = True
     if args.event_backfill and args.history.is_file():
         if __package__:
             from . import phase4_collect_nba_pbp as events, phase4_materialize_live_nba_pbp as q1

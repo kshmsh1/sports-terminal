@@ -80,7 +80,25 @@ def make_pairs(groups, totals):
     return pairs, audit
 
 
-def publish(db, root, scope):
+def identity_map(history):
+    """Exact, one-to-one warehouse identity mapping; never match by player name."""
+    import sqlite3
+    from contextlib import closing
+    if history is None or not Path(history).is_file():
+        return {}
+    try:
+        from tools.phase4_materialize_with_without import player_identity_catalog
+    except ModuleNotFoundError:
+        from phase4_materialize_with_without import player_identity_catalog
+    with closing(sqlite3.connect(Path(history).resolve().as_uri()+"?mode=ro", uri=True)) as db:
+        by_nba = player_identity_catalog(db)
+    reverse = collections.defaultdict(set)
+    for nba, canonical in by_nba.items():
+        reverse[canonical].add(nba)
+    return {key: next(iter(ids)) for key, ids in reverse.items() if len(ids)==1}
+
+
+def publish(db, root, scope, identities=None):
     season, segment = scope
     dest = Path(root) / "modern" / season / segment
     sources = {}
@@ -146,18 +164,27 @@ def publish(db, root, scope):
             team["abbr"] = r["team_abbreviation"]
         d = json.loads(r["payload_json"])
         team["metrics"].update(values(r["endpoint_key"], r["variant_key"], d, team_bases.get(tid, {})))
-    groups_partitioned = set()
+    partitioned = collections.defaultdict(dict)
     for r in fact_rows(db, scope, "grain='lineup' AND (variant_key='5_base' OR variant_key LIKE '5_base_%') ORDER BY variant_key"):
         members = tuple(r["members"].split("-"))
         tid = r["team_id"]
         # Prefer the complete team request, never append a league subset to it.
-        bucket = groups[tid]
-        if r["variant_key"] != "5_base" and tid not in groups_partitioned:
-            groups_partitioned.add(tid)
-            bucket.clear()
+        bucket = groups[tid] if r["variant_key"] == "5_base" else partitioned[tid]
         bucket[members] = json.loads(r["payload_json"])
-    pairs, lineup_audit = make_pairs(groups, team_bases)
-    split_path = save({"season": season, "segment": segment, "rows": pairs, "teams": lineup_audit}) if pairs else None
+    # Evaluate both independent samples. A truncated team partition must not
+    # displace a complete league response (or vice versa).
+    pairs, lineup_audit, lineup_sources = [], {}, {}
+    for tid, base in team_bases.items():
+        candidates = []
+        for label, sample in (("team", partitioned), ("league", groups)):
+            records, checks = make_pairs(sample, {tid: base})
+            candidates.append((records, checks[tid], label))
+        lineup_sources[tid] = {label: verdict for _,verdict,label in candidates}
+        records, verdict, label = max(candidates, key=lambda x: (
+            x[1]=="verified", bool(x[0]), x[2]=="team"))
+        pairs.extend(records)
+        lineup_audit[tid] = verdict
+    split_path = save({"season": season, "segment": segment, "rows": pairs, "teams": lineup_audit, "candidate_checks": lineup_sources}) if pairs else None
 
     tables = []
     for rid, source in sources.items():
@@ -181,7 +208,7 @@ def publish(db, root, scope):
 
     # Only the index changes in place. A failed run cannot point at half-written data.
     index = dict(contract="arcside-modern-v1", season=season, segment=segment, sources=sources,
-                 players=players, provider_sources=provider_sources, bios=bios, bases=base_rows, stints=stints, teams=teams, tables=tables, games=game_paths, pairs=split_path)
+                 players=players, identity_map=identities or {}, provider_sources=provider_sources, bios=bios, bases=base_rows, stints=stints, teams=teams, tables=tables, games=game_paths, pairs=split_path, lineup_checks=lineup_audit, lineup_candidates=lineup_sources)
     atomic(previous, encoded(index))
     return {"published": True, "players": len(players), "teams": len(teams), "games": len(game_paths),
             "tables": len(tables), "pairs": len(pairs), "lineups": lineup_audit,

@@ -42,10 +42,10 @@ def verified_index(path, season, segment):
         for key, source in metrics.items():
             if key not in index["players"].get(pid,{}) or len(source.get("sha256",""))!=64 or not source.get("provider"):
                 raise ValueError("Provider provenance missing or detached")
-    pairs = read(index["pairs"]) if index["pairs"] else {"rows": [], "teams": {}}
+    pairs = read(index["pairs"]) if index["pairs"] else {"rows": [], "teams": index.get("lineup_checks",{})}
     return {"sources": len(index["sources"]), "tables": len(index["tables"]), "players": len(index["players"]),
             "teams": len(index["teams"]), "games": len(index["games"]), "games_by_feed": dict(games),
-            "pairs": len(pairs["rows"]), "lineup_checks": pairs["teams"],
+            "pairs": len(pairs["rows"]), "lineup_checks": pairs["teams"], "lineup_candidates": index.get("lineup_candidates",{}),
             "provider_metrics": sum(len(v) for v in index.get("provider_sources",{}).values()),
             "season_metrics": dict(collections.Counter(k for row in index["players"].values() for k in row))}
 
@@ -114,7 +114,7 @@ def audit(db_path, static, output, plans, warehouse=None, scope_years=None):
                              WHERE status='success' AND season<='2025-26'""").fetchone()
         data = {"contract": "arcside-phase4-audit-v1", "cutoff": "2025-26", "integrity": integrity[0],
                 "requests_with_rows": rows[0], "raw_rows_in_successes": rows[1],
-                "catalog": len(react["keys"]), "scopes": scopes, "react": react["coverage"],
+                "catalog": len(react["keys"]), "metric_contracts": react.get("metricContracts",[]), "scopes": scopes, "react": react["coverage"],
                 "canonical_audit": warehouse, "canonical_status": "audited locally" if warehouse else "unavailable"}
     atomic(output/"phase4-gaps.json", json.dumps(data, indent=2).encode())
     lines = ["# Phase 4 NBA data coverage through 2025–26", "",
@@ -144,7 +144,8 @@ def audit(db_path, static, output, plans, warehouse=None, scope_years=None):
                 delivery=info[key].get("delivery",{})
                 lines += [f"### {name} metrics without a value", "", ", ".join(info[key]["absent"]) or "None", "",
                           f"Resolver delivery: {delivery.get('resolved',0)}/{delivery.get('published',0)} linked published values resolve; "
-                          f"{delivery.get('missing',0)} missing and {delivery.get('shadowed',0)} use an alternative value.", ""]
+                          f"{delivery.get('missing',0)} missing and {delivery.get('shadowed',0)} use an alternative value; "
+                          f"{len(delivery.get('unlinkedPlayers',[]))} NBA players not linked.", ""]
         lines += ["### Source exceptions", ""]
         for name, item in sorted(row["requests"].items()):
             if item.get("state") != "populated" or item.get("last_status") != "success":
