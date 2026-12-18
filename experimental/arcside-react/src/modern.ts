@@ -3,6 +3,7 @@ import type {JsonRow,SeasonSnapshot,SeasonType} from './data';
 export type ModernIndex={
  contract:'arcside-modern-v1';season:string;segment:SeasonType;
  bios?:Record<string,JsonRow>;bases?:Record<string,JsonRow>;players:Record<string,JsonRow>;stints:Record<string,Record<string,JsonRow>>;
+ provider_sources?:Record<string,Record<string,{provider:string;sha256:string;source_url:string;version:string;definition:string;basis:string}>>;
  teams:Record<string,{metrics:JsonRow;abbr?:string}>;
  sources:Record<string,{endpoint:string;variant:string;rows:number;captured:string;parameters:JsonRow}>;
  tables:Array<{request:string;dataset:string;path:string;count:number}>;
@@ -41,8 +42,12 @@ export function mergeModern(snapshot:SeasonSnapshot,index:ModernIndex):SeasonSna
   // Never combine a shorter canonical sample with missing totals from a full season.
   const aligned=base&&(gp==null||Number(gp)===base.games)&&!row.is_team_stint;
   const bio=index.bios?.[pid];
+  const modern={...index.players[pid]};
+  // Provider exports are certified against exact NBA season games. Do not use
+  // them for a team stint or a shorter historical player sample.
+  if(!aligned)for(const key of Object.keys(index.provider_sources?.[pid]??{}))delete modern[key];
   return {...row,bio_college:row.bio_college??bio?.bio_college,bio_country:row.bio_country??bio?.bio_country,
-   modern:index.players[pid],modern_player_id:pid,modern_base:aligned?base:undefined,team_stints:stints};
+   modern:index.players[pid]?modern:undefined,modern_player_id:pid,modern_base:aligned?base:undefined,team_stints:stints};
  });
  return {...snapshot,player_season_totals:totals,modern:index};
 }
@@ -68,3 +73,4 @@ export function modernPath(index:ModernIndex,name:string){
  if(!/^[a-f0-9]{64}\.json$/.test(name))throw Error('Invalid NBA Stats file');
  return 'modern/'+index.season+'/'+index.segment+'/'+name;
 }
+

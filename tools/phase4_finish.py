@@ -15,10 +15,10 @@ import zipfile
 
 if __package__:
     from . import collect_nba_api_modern_stats as c
-    from . import phase4_modern_audit, phase4_publish_modern
+    from . import phase4_modern_audit, phase4_publish_modern, phase4_provider_metrics
 else:
     import collect_nba_api_modern_stats as c
-    import phase4_modern_audit, phase4_publish_modern
+    import phase4_modern_audit, phase4_publish_modern, phase4_provider_metrics
 
 STATIC = c.ROOT/"web/data/nba_static"
 COVERAGE = c.ROOT/"experimental/arcside-react/evidence/coverage"
@@ -127,14 +127,16 @@ def main():
     parser.add_argument("--static", type=Path, default=STATIC)
     parser.add_argument("--report", type=Path, default=COVERAGE)
     parser.add_argument("--snapshot", type=Path)
+    parser.add_argument("--provider-dir",type=Path, default=c.ROOT/"data/warehouse/phase4_provider_metrics")
     mode = parser.add_mutually_exclusive_group()
-    mode.add_argument("--online", action="store_true", help="Enable a limited batch of NBA requests")
+    mode.add_argument("--online", action="store_true", help="Resume missing NBA requests, stopping on a network failure")
     mode.add_argument("--offline", action="store_true", help="Use the existing SQLite data and optional snapshot only")
     parser.add_argument("--backfill", action="store_true", help="Expand historical years to the complete plan")
+    parser.add_argument("--event-backfill",action="store_true",help="Collect missing verified 2025-26 CDN PBP and boxscores after modern feeds")
     parser.add_argument("--full-lineups", action="store_true", help="Fetch capped lineup families separately by team")
     parser.add_argument("--from-season", default="1996-97")
     parser.add_argument("--apply-reviewed-games", action="store_true", help="Back up and append only verified neutral-site games")
-    parser.add_argument("--delay", type=float, default=3.0)
+    parser.add_argument("--delay", type=float, default=6.0)
     args = parser.parse_args()
     version, package, plans = c.load_plan(c.DEFAULT_PLAN)
     if c.package_version() != package:
@@ -153,13 +155,15 @@ def main():
                                         args.report/"phase4-cache.json")
         print("Local cache recovery", summary, flush=True)
     failed = False
+    live_blocked = False
     if args.online:
         # Give both segments the high-value unpartitioned feeds before any team fan-out.
-        priority = ("league_player_stats","shot_locations","gravity","shot_chart")
+        priority = ("league_player_stats","league_team_stats","player_game_logs","gravity",
+                    "leverage","shot_quality","defense_overall","tracking","shot_locations",
+                    "shot_chart","lineups","on_off")
         early = [p for key in priority for p in plans if p.key==key]
-        tasks = [(early, [LATEST], ["playoffs"]),
-                 ([p for p in early if p.key!="shot_chart"], [LATEST], ["regular"]),
-                 (plans, [LATEST], BOTH)]
+        # Both segments get a priority endpoint before moving to the next feed.
+        tasks = [([p], [LATEST], BOTH) for p in early] + [(plans, [LATEST], BOTH)]
         if args.backfill:
             tasks.append((plans, list(reversed(years[:-1])), BOTH))
         elif not source:
@@ -171,11 +175,13 @@ def main():
         for subset, seasons, segments in tasks:
             if not seasons:
                 continue
-            result = c.collect(args.db,version,subset,seasons,segments,set(),False,max(args.delay,1.25),
+            result = c.collect(args.db,version,subset,seasons,segments,set(),False,max(args.delay,6.0),
                                0,60,False,args.full_lineups)
             print(result, flush=True)
             failed |= bool(result["failures"])
             if result["blocked"]:
+                live_blocked = True
+                failed = True
                 break
     if not args.db.is_file():
         parser.error("No existing NBA Stats archive")
@@ -183,6 +189,13 @@ def main():
     failed |= bool(result["warnings"])
     print(result,flush=True)
     with closing(c.connect(args.db)) as db:
+        providers = phase4_provider_metrics.ingest(c,db,args.provider_dir)
+        local_providers=phase4_provider_metrics.recover_canonical(c,db,args.history)
+        print("Historical advanced-stat recovery",local_providers,flush=True)
+        phase4_publish_modern.atomic(args.report/"phase4-providers.json",json.dumps(
+            {"exports":providers,"canonical":local_providers},indent=2).encode())
+        print("Alternative provider exports",providers,flush=True)
+        failed |= any("error" in row for row in providers)
         for scope in db.execute("""SELECT DISTINCT season,season_type FROM nba_api_active
             WHERE season<=? AND endpoint_key<>'combine' ORDER BY season,season_type""", (LATEST,)).fetchall():
             result = phase4_publish_modern.publish(db,args.static,tuple(scope))
@@ -193,6 +206,30 @@ def main():
     except Exception as exc:
         print(f"Historical warehouse verification failed: {exc}",file=sys.stderr)
         failed = True
+    if args.event_backfill and args.history.is_file():
+        if __package__:
+            from . import phase4_collect_nba_pbp as events, phase4_materialize_live_nba_pbp as q1
+        else:
+            import phase4_collect_nba_pbp as events
+            import phase4_materialize_live_nba_pbp as q1
+        for segment in BOTH:
+            for kind in ("pbp","boxscore"):
+                capture = events.collect(args.history,LATEST,segment,args.static/"nba_com/pbp_live",
+                    args.report/f"phase4-events-{segment}-{kind}.json",
+                    fetch=args.online and not live_blocked,delay=max(6,args.delay),kind=kind,
+                    spacing_db=args.db)
+                counts=capture["counts"]
+                print("Event coverage",segment,kind,counts,flush=True)
+                if counts["rate_limited"] or counts["failed"] or capture.get("retry_after_seconds"):
+                    live_blocked=True
+                failed |= bool(counts["rate_limited"] or counts["failed"] or counts["unattempted"] or counts["not_found"])
+            with closing(sqlite3.connect(args.history.resolve().as_uri()+"?mode=ro",uri=True)) as historical:
+                rows,coverage=q1.materialize(historical,args.static,LATEST,segment)
+            phase4_publish_modern.atomic(args.report/f"phase4-event-q1-{segment}.json",
+                json.dumps({"coverage":coverage,"pair_rows":len(rows),"scope":"verified Q1 only"},indent=2).encode())
+    elif args.event_backfill:
+        print("Event backfill unavailable: canonical warehouse missing",flush=True)
+        failed=True
     data = phase4_modern_audit.audit(args.db,args.static,args.report,plans,canonical)
     print("Audit", args.report/"phase4-gaps.md")
     print("Canonical warehouse",data["canonical_status"])
@@ -208,6 +245,9 @@ def main():
         if scope["season"] == LATEST:
             view = scope.get("merged",scope.get("nba",{}))
             print(LATEST,scope["segment"],"available",view.get("metrics"),"of",data["catalog"])
+            print("React delivery",view.get("delivery",{}),flush=True)
+        for tag in ("nba","merged"):
+            failed |= bool(scope.get(tag,{}).get("delivery",{}).get("missing"))
     return int(failed)
 
 

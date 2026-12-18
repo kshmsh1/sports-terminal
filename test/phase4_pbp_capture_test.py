@@ -3,6 +3,7 @@ import json
 import sqlite3
 import tempfile
 import unittest
+from unittest.mock import patch, MagicMock
 from pathlib import Path
 from tools.phase4_collect_nba_pbp import collect,verify
 
@@ -25,6 +26,23 @@ class PbpCaptureTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             verify({"game":{"gameId":"0022500001","homeTeam":{},"awayTeam":{}}},
                    "0022500001","boxscore")
+
+    def test_live_boxscore_uses_correct_validation_and_spacing(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root=Path(folder);db=root/"history.sqlite"
+            with sqlite3.connect(db) as conn:
+                conn.execute("CREATE TABLE canon_dim_game (nba_game_id TEXT,league_id TEXT,season_id TEXT,season_type TEXT)")
+                conn.execute("INSERT INTO canon_dim_game VALUES ('0022500001','NBA','2025-26','regular')")
+            response=MagicMock()
+            response.__enter__.return_value.status=200
+            response.__enter__.return_value.read.return_value=json.dumps({"game":{"gameId":"0022500001",
+                "homeTeam":{"players":[{"personId":1}]},"awayTeam":{"players":[{"personId":2}]}}}).encode()
+            with patch("urllib.request.urlopen",return_value=response) as http:
+                result=collect(db,"2025-26","regular",root/"out",root/"report",fetch=True,kind="boxscore",delay=0)
+                self.assertEqual(result["counts"]["downloaded"],1)
+                result=collect(db,"2025-26","regular",root/"out",root/"report",fetch=True,kind="boxscore",delay=0)
+                self.assertEqual(result["counts"]["verified_cached"],1)
+                self.assertEqual(http.call_count,1)
 
     def test_targeted_unresolved_game_needs_existing_capture_evidence(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -65,3 +83,4 @@ class PbpCaptureTests(unittest.TestCase):
 
 if __name__=="__main__":
     unittest.main()
+

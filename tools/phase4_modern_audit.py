@@ -38,10 +38,15 @@ def verified_index(path, season, segment):
             games[k] += 1
             if any((row.get("GAME_ID") or row.get("gameId")) != gid for row in data):
                 raise ValueError("Row in wrong game file")
+    for pid, metrics in index.get("provider_sources",{}).items():
+        for key, source in metrics.items():
+            if key not in index["players"].get(pid,{}) or len(source.get("sha256",""))!=64 or not source.get("provider"):
+                raise ValueError("Provider provenance missing or detached")
     pairs = read(index["pairs"]) if index["pairs"] else {"rows": [], "teams": {}}
     return {"sources": len(index["sources"]), "tables": len(index["tables"]), "players": len(index["players"]),
             "teams": len(index["teams"]), "games": len(index["games"]), "games_by_feed": dict(games),
             "pairs": len(pairs["rows"]), "lineup_checks": pairs["teams"],
+            "provider_metrics": sum(len(v) for v in index.get("provider_sources",{}).values()),
             "season_metrics": dict(collections.Counter(k for row in index["players"].values() for k in row))}
 
 
@@ -57,7 +62,7 @@ def inventory(db, static, plans, scope):
         if r["active"]:
             request.update(rows=r["row_count"], hash=r["response_sha256"], active=True)
     expected = {p.key + "/" + v["key"] for p in plans if p.enabled and s >= p.first_season
-                for v in c.variants_for(p, s, t, db)}
+                for v in c.variants_for(p, s, t, db, full=True)}
     expected.update(label for label in requests if label.startswith("lineups/"))
     states = collections.Counter()
     for label in sorted(expected):
@@ -136,7 +141,10 @@ def audit(db_path, static, output, plans, warehouse=None, scope_years=None):
         lines += ["", f"## 2025–26 {t}", ""]
         for key, name in (("nba", "NBA source"), ("merged", "Local merged")):
             if key in info:
-                lines += [f"### {name} metrics without a value", "", ", ".join(info[key]["absent"]) or "None", ""]
+                delivery=info[key].get("delivery",{})
+                lines += [f"### {name} metrics without a value", "", ", ".join(info[key]["absent"]) or "None", "",
+                          f"Resolver delivery: {delivery.get('resolved',0)}/{delivery.get('published',0)} linked published values resolve; "
+                          f"{delivery.get('missing',0)} missing and {delivery.get('shadowed',0)} use an alternative value.", ""]
         lines += ["### Source exceptions", ""]
         for name, item in sorted(row["requests"].items()):
             if item.get("state") != "populated" or item.get("last_status") != "success":

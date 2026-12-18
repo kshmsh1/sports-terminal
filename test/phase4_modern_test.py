@@ -95,6 +95,19 @@ class Contracts(unittest.TestCase):
         base["1"]["FGA"]=4
         self.assertFalse(list(metrics.shot_metrics([shot],base)))
 
+    def test_reconciled_shot_zones_and_heaves(self):
+        d=dict(SHOT_MADE_FLAG=0,ACTION_TYPE="Jump Shot",SHOT_ZONE_BASIC="Backcourt",
+               SHOT_ZONE_AREA="Back Court(BC)",MINUTES_REMAINING=0,SECONDS_REMAINING=1,SHOT_DISTANCE=45)
+        row=dict(player_id="1",entity_id="shot",payload_json=json.dumps(d))
+        base={"1":dict(FGM=0,FGA=1,GP=2)}
+        values=list(metrics.shot_metrics([row],base))[0][1]
+        self.assertEqual(values["heaves_pg"],.5)
+        self.assertEqual(values["rim_fga"],0)
+        self.assertNotIn("rim_fg_pct",values)
+        d.pop("SHOT_DISTANCE")
+        row["payload_json"]=json.dumps(d)
+        self.assertNotIn("heaves_pg",list(metrics.shot_metrics([row],base))[0][1])
+
     def test_lineups_reconcile_before_rates(self):
         groups = {"7":{tuple("12345"):dict(TEAM_ABBREVIATION="AAA",MIN=18,PTS=20,PLUS_MINUS=3),
                        tuple("13456"):dict(TEAM_ABBREVIATION="AAA",MIN=18,PTS=18,PLUS_MINUS=-5)}}
@@ -161,6 +174,27 @@ class Warehouse(unittest.TestCase):
         self.assertTrue(result["failures"])
         c.materialize(self.path,plans=[self.plan])
         self.assertEqual(self.db.execute("SELECT metric_value FROM nba_api_metric_values WHERE metric_key='pps'").fetchone()[0],2)
+
+    def test_authorized_provider_import_and_publication(self):
+        from tools import phase4_provider_metrics as provider
+        self.save("base",source([dict(PLAYER_ID=1,TEAM_ID=2,GP=10,PTS=18,FGA=9)]))
+        c.materialize(self.path,plans=[self.plan])
+        folder=self.root/"providers";folder.mkdir()
+        file=folder/"example.json"
+        obj=dict(provider="dunks-and-threes",season=SEASON,segment="regular",authorized=True,
+                 basis="season_segment",source_url="https://dunksandthrees.com",version="test",
+                 definition="Synthetic season EPM",rows=[dict(nba_id="1",gp=10,metric="epm",value=1.5)])
+        file.write_text(json.dumps(obj))
+        self.assertEqual(provider.ingest(c,self.db,folder)[0]["rows"],1)
+        players={}
+        sources=provider.augment(self.db,(SEASON,"regular"),{"1":{"GP":10}},players)
+        self.assertEqual(players,{"1":{"epm":1.5}})
+        self.assertEqual(sources["1"]["epm"]["provider"],"dunks-and-threes")
+        obj["rows"][0]["gp"]=9;file.write_text(json.dumps(obj))
+        self.assertIn("error",provider.ingest(c,self.db,folder)[0])
+        self.assertEqual(self.db.execute("SELECT value FROM phase4_provider_metrics").fetchone()[0],1.5)
+        self.assertFalse(provider.augment(self.db,(SEASON,"regular"),{"1":{"GP":9}},{}))
+        self.assertFalse(provider.augment(self.db,(SEASON,"regular"),{"1":{"GP":10}},{"1":{"epm":9}}))
 
     def test_first_import_includes_same_year_combine_for_playoffs(self):
         combine = PLAN["combine"]

@@ -415,9 +415,24 @@ def variants_for(plan, season, segment, db=None, full=False):
     for variant in plan.variants:
         if plan.key == "lineups" or not teams:
             yield variant
-        if plan.key == "lineups" and segment == "playoffs" and variant["group_quantity"] in ("2", "5"):
-            continue
-        if plan.key in ("shot_chart", "on_off") or variant["key"] == "5_base" or full:
+        expand = plan.key in ("shot_chart","on_off")
+        if plan.key=="lineups":
+            # Team partitions only where the league response is capped or where
+            # five-player stints must be independently reconciled. Existing
+            # partitions are retained even when a later league refresh shrinks.
+            expand = variant["key"]=="5_base" and segment=="regular"
+            if full and db is not None:
+                r=db.execute("""SELECT max(row_count) FROM nba_api_requests
+                    WHERE season=? AND season_type=? AND endpoint_key='lineups'
+                    AND variant_key=? AND status='success'""",(season,segment,variant["key"])).fetchone()
+                expand |= (r[0] or 0)>=2000
+                if db.execute("""SELECT 1 FROM nba_api_requests WHERE season=? AND season_type=?
+                    AND endpoint_key='lineups' AND variant_key GLOB ? AND status='success' LIMIT 1""",
+                    (season,segment,variant["key"]+"_[0-9]*")).fetchone():
+                    expand=True
+            elif full:
+                expand=True
+        if expand:
             for team in teams:
                 yield dict(variant, team_id=team, key=f"{variant['key']}_{team}")
 
@@ -937,7 +952,7 @@ def collect(
         )
     run_id = f"nbaapi_{uuid.uuid4().hex[:16]}"
     started = now_iso()
-    with closing(connect(db_path)) as db:
+    with phase4_cache.collection_lock(db_path), closing(connect(db_path)) as db:
         init_db(db)
         db.execute(
             "INSERT INTO nba_api_collection_runs(run_id,started_at,status,package_version,plan_version) VALUES (?,?,?,?,?)",
@@ -1011,15 +1026,17 @@ def collect(
                         print(f"{season} {season_type} {plan.key}/{variant_key}", file=sys.stderr, flush=True)
                         error = ""
                         pause = phase4_cache.reserve(db, delay)
-                        if 0 < pause <= max(delay,15)+9:
+                        while 0 < pause <= max(delay,6)+0.01:
                             time.sleep(pause)
                             pause = phase4_cache.reserve(db, delay)
                         if pause:
                             request_count -= 1
                             blocked = True
                             break
+                        received = False
                         try:
                             payload = fetch_payload(plan, endpoint_class, kwargs)
+                            received = True
                             _, count, _ = archive_response(
                                 db,
                                 request_id=request_id,
@@ -1038,7 +1055,7 @@ def collect(
                             db.rollback()
                             phase4_cache.finish_attempt(db, delay, exc)
                             error = f"{type(exc).__name__}: {exc}"
-                            blocked = True
+                            blocked = not received
                         else:
                             phase4_cache.finish_attempt(db, delay)
                         if error:
@@ -1292,7 +1309,7 @@ def main() -> int:
     )
     parser.add_argument("--endpoint", action="append", default=[])
     parser.add_argument("--include-disabled", action="store_true")
-    parser.add_argument("--delay", type=float, default=1.25)
+    parser.add_argument("--delay", type=float, default=6.0)
     parser.add_argument("--retries", type=int, choices=[0], default=0)
     parser.add_argument("--timeout", type=float, default=30.0)
     parser.add_argument("--full-lineups", action="store_true")
@@ -1350,7 +1367,7 @@ def main() -> int:
             season_types,
             selected,
             args.include_disabled,
-            max(args.delay, 0.0),
+            max(args.delay, 6.0),
             max(args.retries, 0),
             max(args.timeout, 1.0),
             args.replace_scope, args.full_lineups,

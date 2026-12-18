@@ -11,18 +11,36 @@ const read=file=>JSON.parse(fs.readFileSync(file,'utf8'));
 try{
  const {mergeModern}=await server.ssrLoadModule('/src/modern.ts');
  const {advancedMetricCatalog}=await server.ssrLoadModule('/src/advancedCatalog.ts');
- const {metricValue}=await server.ssrLoadModule('/src/AdvancedStatsTable.tsx');
+ const {metricValue}=await server.ssrLoadModule('/src/metricValue.ts');
  const {buildRows}=await server.ssrLoadModule('/src/engine.ts');
  const keys=Object.keys(advancedMetricCatalog).filter(k=>advancedMetricCatalog[k].format!=='text');
  const coverage=[];
  function measure(snapshot){
   const rows=buildRows(snapshot,'perGame');
   const counts=Object.fromEntries(keys.map(k=>[k,0]));
-  for(const row of rows)for(const key of keys){
-   if(Number.isFinite(metricValue(row,key)))counts[key]++;
+  const delivery={published:0,resolved:0,missing:0,shadowed:0,unknownKeys:[],missingByMetric:{},shadowedByMetric:{}};
+  const unknown=new Set();
+  for(const row of rows){
+   for(const key of keys){
+    const actual=metricValue(row,key);
+    if(Number.isFinite(actual))counts[key]++;
+    const supplied=row.raw.modern?.[key];
+    if(!Number.isFinite(supplied))continue;
+    delivery.published++;
+    if(!Number.isFinite(actual)){
+     delivery.missing++;delivery.missingByMetric[key]=(delivery.missingByMetric[key]??0)+1;
+    }else{
+     delivery.resolved++;
+     if(Math.abs(actual-supplied)>1e-8*Math.max(1,Math.abs(supplied))){
+      delivery.shadowed++;delivery.shadowedByMetric[key]=(delivery.shadowedByMetric[key]??0)+1;
+     }
+    }
+   }
+   for(const key of Object.keys(row.raw.modern??{}))if(!keys.includes(key))unknown.add(key);
   }
+  delivery.unknownKeys=[...unknown].sort();
   return {players:rows.length,counts,metrics:keys.filter(k=>counts[k]).length,
-   absent:keys.filter(k=>!counts[k]),linked:rows.filter(r=>r.raw.modern).length};
+   absent:keys.filter(k=>!counts[k]),delivery,linked:rows.filter(r=>r.raw.modern).length};
  }
  for(let y=1946;y<=2025;y++)for(const segment of ['regular','playoffs']){
   const season=y+'-'+String((y+1)%100).padStart(2,'0');
@@ -47,3 +65,4 @@ try{
  }
  fs.writeFileSync(output,JSON.stringify({keys,coverage}));
 }finally{await server.close()}
+

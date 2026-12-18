@@ -9,8 +9,10 @@ import tempfile
 
 try:
     from tools.phase4_modern_metrics import values, number
+    from tools.phase4_provider_metrics import augment
 except ModuleNotFoundError:
     from phase4_modern_metrics import values, number
+    from phase4_provider_metrics import augment
 
 
 def atomic(path, data):
@@ -126,7 +128,7 @@ def publish(db, root, scope):
     players, stints = {}, collections.defaultdict(dict)
     # Matching by final team alone would incorrectly promote a traded player's stint.
     for r in db.execute("""SELECT * FROM nba_api_metric_values WHERE season=? AND season_type=?
-                           ORDER BY recipe_priority, metric_key""", scope):
+                           ORDER BY CASE WHEN source_endpoint='ShotChartDetail' THEN 1 ELSE 0 END, recipe_priority, metric_key""", scope):
         pid, tid = r["player_id"], r["team_id"]
         if r["source_endpoint"] in ("SynergyPlayTypes", "TeamPlayerOnOffSummary"):
             stints[pid].setdefault(tid, {})[r["metric_key"]] = r["metric_value"]
@@ -134,6 +136,8 @@ def publish(db, root, scope):
             if base.get("TEAM_COUNT") != 1 or str(base.get("TEAM_ID")) != tid:
                 continue
         players.setdefault(pid, {}).setdefault(r["metric_key"], r["metric_value"])
+
+    provider_sources = augment(db, scope, bases, players)
 
     for r in fact_rows(db, scope, "grain='team_season'"):
         tid = r["team_id"]
@@ -177,7 +181,7 @@ def publish(db, root, scope):
 
     # Only the index changes in place. A failed run cannot point at half-written data.
     index = dict(contract="arcside-modern-v1", season=season, segment=segment, sources=sources,
-                 players=players, bios=bios, bases=base_rows, stints=stints, teams=teams, tables=tables, games=game_paths, pairs=split_path)
+                 players=players, provider_sources=provider_sources, bios=bios, bases=base_rows, stints=stints, teams=teams, tables=tables, games=game_paths, pairs=split_path)
     atomic(previous, encoded(index))
     return {"published": True, "players": len(players), "teams": len(teams), "games": len(game_paths),
             "tables": len(tables), "pairs": len(pairs), "lineups": lineup_audit,

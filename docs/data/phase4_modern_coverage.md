@@ -96,18 +96,92 @@ players without attempts or eligible events.
 - This report does not certify the owner-local archive or the wider React
   [migration acceptance criteria](../architecture/phase4_react_product_roadmap_2026_11_24.md).
 
-## Limited online collection
+## Resumable online collection
 
-Run `bash scripts/phase4_finish.sh --online` for one bounded batch. The
-modern collector shares a persistent budget across invocations against the
-same SQLite database. Each attempt reserves a slot before sending, with
-at least 15 seconds plus jitter between completed requests and the next
-attempt. Limits are eight attempts per rolling half hour and 24 per rolling
-day. A failed response stops the batch. Cooldowns begin at 15 minutes and
-double on consecutive failures. HTTP 403 and 429 pause for at least a day.
-Longer Retry-After values take precedence. These conservative settings
-cannot guarantee access. Other standalone scrapers do not share this budget.
+Run from the project root:
 
-Successful and known empty scopes are skipped during normal collection.
-Inspect the audit after each batch. An online run can exit nonzero while
-coverage is incomplete. No automatic retries or background jobs are needed.
+```bash
+bash scripts/phase4_finish.sh --online --backfill --full-lineups --event-backfill --delay 6
+```
+
+The modern and CDN game collectors serialize requests against the same
+warehouse using an advisory lock and a durable six-second start-to-start
+minimum. Larger requested spacing is supported. There is no half-hour cap,
+daily cap, jitter, or automatic cooldown. A network error, HTTP 403/429
+or explicit server Retry-After stops further live requests as appropriate;
+there are no automatic retries. Respect the server's instructions and terms.
+The older standalone historical scrapers are not governed by this shared lock.
+Use this wrapper rather than launching simultaneous independent scrapers.
+
+Both segments prioritize base totals, game logs, gravity, leverage, shot
+quality, defender tracking, shot locations, shots and lineups. The full-lineup
+flag expands capped responses into team partitions while retaining existing
+partitions. Verified cached requests and known empty scopes are skipped.
+The event flag audits and attempts the missing latest-season public CDN
+play-by-play and boxscore pairs using only known canonical game IDs. It
+produces a separate Q1 reconciliation report; it does not promote partial
+quarters to full-game lineup or possession metrics. Historical PBP remains
+in the existing canonical archive and must be independently verified.
+
+At six seconds, 1,000 network attempts take at least about 100 minutes,
+and a full historical backfill can take much longer. The pipeline remains
+resumable; incomplete audit evidence is reported as a nonzero exit.
+
+## Additional metric recovery and source coverage
+
+- Local replay considers the static capture and raw normalized counterpart
+  separately. Invalid captures retain their reasons in `phase4-cache.json`;
+  compatibility is never inferred from a matching filename alone.
+- Shot charts are reconciled against player season FGM and FGA before deriving
+  exact court-zone frequencies, counts, and percentages. The conservative
+  heave definition is a recorded attempt of at least 40 feet with 0 or 1
+  whole seconds remaining in a period. Missing clocks or distances do not
+  become zero. A direct official zone source takes precedence.
+- The canonical warehouse is queried read-only for PER, BPM, OBPM, DBPM,
+  VORP, WS, OWS and DWS. Only unique NBA identities and exact GP/FGA/PTS totals
+  with explicit historical field provenance qualify. Combined totals are
+  required for traded players.
+- React audit now measures delivery per player and field. It distinguishes
+  unresolved values from intentional existing-resolver precedence (for
+  example, rate-adjusted personal fouls and rounded NBA percentages).
+
+### Additional providers
+
+Existing authorized local JSON exports may be placed in
+`data/warehouse/phase4_provider_metrics/` (or specify `--provider-dir`).
+The ingestion records source, version, definition, sample and SHA-256;
+provider values only fill missing modern values. Raw exports are not
+automatically downloaded, and an export does not establish usage rights.
+
+Supported example schema (synthetic values, not real NBA data):
+
+```json
+{
+  "provider": "dunks-and-threes",
+  "season": "2025-26",
+  "segment": "regular",
+  "authorized": true,
+  "basis": "season_segment",
+  "source_url": "https://dunksandthrees.com/",
+  "version": "provider-release-id",
+  "definition": "Provider's definition and time basis",
+  "rows": [{"nba_id": "123", "gp": 50, "metric": "epm", "value": 1.5}]
+}
+```
+
+Candidate sources and restrictions:
+
+| Data | Source | Integration requirement |
+|---|---|---|
+| Historical event & shot archive | [shufinskiy/nba_data](https://github.com/shufinskiy/nba_data) | Verify underlying NBA rights and per-game identities, totals and event order |
+| Enhanced possessions | [pbpstats](https://pbpstats.readthedocs.io/en/latest/) | Offline parser of local game files; code license is not a data license |
+| EPM | [Dunks & Threes](https://dunksandthrees.com/) | Authorized historical season-segment export; preserve provider definition |
+| LEBRON | [BBall Index](https://www.bball-index.com/) | Authorized season-segment export |
+| DARKO | [DARKO](https://www.darko.app/about) | DPM is a projection, not a season average; only an explicitly matching authorized export qualifies; [terms](https://beta.darko.app/assistant-terms) |
+| Injury and eligibility | [NBA official injury reports](https://official.nba.com/) | Time-stamped status/roster/transactions matched to game IDs; no DNP-as-injury inference |
+| Measurements | NBA Draft Combine and authorized measurement records | Exact NBA IDs and inches/pounds; missing fields remain null |
+
+The optional provider files support existing exports, not substitutes for
+these separately sourced data sets. Missing or unauthorized sources remain
+gaps. Review `phase4-providers.json`, `phase4-cache.json`, `phase4-events-*.json`,
+`react-metric-counts.json` and `phase4-gaps.md` for the actual local outcome.

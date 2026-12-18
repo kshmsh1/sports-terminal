@@ -1,13 +1,18 @@
 """Conservative opt-in NBA CDN PBP capture, with per-game evidence and resume.
 
 Only the public game ID list in the existing warehouse is used; NEVER invent
-game IDs or alter the canonical database. Requests are spaced, retryable, and
-bounded; 403/429 stop the run. Do not run if NBA access terms disallow it.
+game IDs or alter the canonical database. Requests share minimum spacing with the modern collector; 403/429 stop the run. Do not run if NBA access terms disallow it.
 Fetches are immutable by default and published lineup files are untouched.
 """
 from __future__ import annotations
 
 import argparse
+import contextlib
+from types import SimpleNamespace
+try:
+    from tools import phase4_cache
+except ModuleNotFoundError:
+    import phase4_cache
 import datetime as dt
 import hashlib
 import json
@@ -54,7 +59,7 @@ def verify(payload,game_id,kind="pbp"):
     return len(actions)
 
 
-def collect(database,season,segment,destination,report,*,fetch=False,limit=0,delay=1.5,kind="pbp",selected_ids=None,capture_root=None):
+def collect(database,season,segment,destination,report,*,fetch=False,limit=0,delay=6.0,kind="pbp",selected_ids=None,capture_root=None,spacing_db=None):
     if kind not in KINDS:raise ValueError("Unsupported NBA capture type")
     games=game_ids(database,season,segment)
     if selected_ids:
@@ -78,48 +83,63 @@ def collect(database,season,segment,destination,report,*,fetch=False,limit=0,del
     counts={"verified_cached":0,"downloaded":0,"not_found":0,"failed":0,
             "unattempted":0,"rate_limited":0}
     attempts=0
-    for game_id in games:
-        target=destination/kind/season/segment/(game_id+".json")
-        if target.exists():
-            try:
-                raw=target.read_bytes()
-                n=verify(json.loads(raw),game_id,kind)
-                counts["verified_cached"]+=1
-                result["captured"].append({"game_id":game_id,"sha256":hashlib.sha256(raw).hexdigest(),"actions":n,"cached":True})
+    with contextlib.ExitStack() as stack:
+        if fetch:
+            spacing_db=Path(spacing_db or database.parent/"nba_api_modern.sqlite")
+            stack.enter_context(phase4_cache.collection_lock(spacing_db))
+            spacing=stack.enter_context(contextlib.closing(sqlite3.connect(spacing_db)))
+        for game_id in games:
+            target=destination/kind/season/segment/(game_id+".json")
+            if target.exists():
+                try:
+                    raw=target.read_bytes()
+                    n=verify(json.loads(raw),game_id,kind)
+                    counts["verified_cached"]+=1
+                    result["captured"].append({"game_id":game_id,"sha256":hashlib.sha256(raw).hexdigest(),"actions":n,"cached":True})
+                    continue
+                except (ValueError,TypeError,json.JSONDecodeError) as exc:
+                    counts["failed"]+=1
+                    result["failures"].append({"game_id":game_id,"error":"invalid_existing_capture:"+str(exc)})
+                    continue
+            if not fetch or (limit and attempts>=limit):
+                counts["unattempted"]+=1
                 continue
-            except (ValueError,TypeError,json.JSONDecodeError) as exc:
-                counts["failed"]+=1
-                result["failures"].append({"game_id":game_id,"error":"invalid_existing_capture:"+str(exc)})
-                continue
-        if not fetch or (limit and attempts>=limit):
-            counts["unattempted"]+=1
-            continue
-        attempts+=1
-        try:
-            req=urllib.request.Request(BASE+KINDS[kind]+game_id+".json",headers={
-                "User-Agent":"ArcsideDataResearch/1.0 (source-qualified archive)",
-                "Accept":"application/json"})
-            with urllib.request.urlopen(req,timeout=25) as response:
-                if response.status!=200:raise ValueError("Unexpected status "+str(response.status))
-                raw=response.read(8_000_001)
-            if len(raw)>8_000_000:raise ValueError("Source response too large")
-            n=verify(json.loads(raw),game_id)
-            target.parent.mkdir(parents=True,exist_ok=True)
-            target.write_bytes(raw)
-            counts["downloaded"]+=1
-            result["captured"].append({"game_id":game_id,"sha256":hashlib.sha256(raw).hexdigest(),"actions":n,"cached":False})
-        except urllib.error.HTTPError as exc:
-            if exc.code in (403,429):
-                counts["rate_limited"]+=1
-                result["failures"].append({"game_id":game_id,"status":exc.code})
+            remaining=phase4_cache.reserve(spacing,delay)
+            while 0<remaining<=max(6,delay)+.01:
+                time.sleep(remaining)
+                remaining=phase4_cache.reserve(spacing,delay)
+            if remaining:
+                result["retry_after_seconds"]=remaining
                 break
-            key="not_found" if exc.code==404 else "failed"
-            counts[key]+=1
-            result["failures"].append({"game_id":game_id,"status":exc.code})
-        except (urllib.error.URLError,ValueError,TimeoutError,json.JSONDecodeError) as exc:
-            counts["failed"]+=1
-            result["failures"].append({"game_id":game_id,"error":str(exc)})
-        if delay:time.sleep(delay)
+            attempts+=1
+            try:
+                req=urllib.request.Request(BASE+KINDS[kind]+game_id+".json",headers={
+                    "User-Agent":"ArcsideDataResearch/1.0 (source-qualified archive)",
+                    "Accept":"application/json"})
+                with urllib.request.urlopen(req,timeout=25) as response:
+                    if response.status!=200:raise ValueError("Unexpected status "+str(response.status))
+                    raw=response.read(8_000_001)
+                if len(raw)>8_000_000:raise ValueError("Source response too large")
+                n=verify(json.loads(raw),game_id,kind)
+                target.parent.mkdir(parents=True,exist_ok=True)
+                target.write_bytes(raw)
+                counts["downloaded"]+=1
+                result["captured"].append({"game_id":game_id,"sha256":hashlib.sha256(raw).hexdigest(),"actions":n,"cached":False})
+            except urllib.error.HTTPError as exc:
+                phase4_cache.finish_attempt(spacing,delay,SimpleNamespace(response=exc))
+                if exc.code in (403,429):
+                    counts["rate_limited"]+=1
+                    result["failures"].append({"game_id":game_id,"status":exc.code})
+                    break
+                key="not_found" if exc.code==404 else "failed"
+                counts[key]+=1
+                result["failures"].append({"game_id":game_id,"status":exc.code})
+                if exc.code!=404:
+                    break
+            except (urllib.error.URLError,ValueError,TimeoutError,json.JSONDecodeError) as exc:
+                counts["failed"]+=1
+                result["failures"].append({"game_id":game_id,"error":str(exc)})
+                break
     counts["unattempted"]+=max(0,len(games)-sum(counts.values()))
     result["counts"]=counts
     report.parent.mkdir(parents=True,exist_ok=True)
@@ -138,8 +158,8 @@ def main():
     p.add_argument("--kind",choices=tuple(KINDS),default="pbp",help="Play-by-play actions or player boxscore")
     p.add_argument("--game-id",action="append",default=[],help="Limit capture to a known NBA game ID (repeatable)")
     p.add_argument("--fetch",action="store_true",help="Opt in to spaced NBA CDN HTTP requests")
-    p.add_argument("--limit",type=int,default=10,help="Maximum new HTTP attempts; 0 = uncapped")
-    p.add_argument("--delay",type=float,default=1.5,help="Seconds between requests")
+    p.add_argument("--limit",type=int,default=0,help="Optional maximum new HTTP attempts; 0 = uncapped")
+    p.add_argument("--delay",type=float,default=6.0,help="Minimum seconds between request starts (at least 6)")
     args=p.parse_args()
     if not args.database.is_file():p.error("Missing canonical warehouse")
     if args.limit<0 or args.delay<0:p.error("Limit and delay must be nonnegative")
@@ -153,3 +173,4 @@ def main():
 
 if __name__=="__main__":
     main()
+

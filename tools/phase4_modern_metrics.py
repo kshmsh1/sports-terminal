@@ -151,6 +151,8 @@ def shot_metrics(rows, bases):
     totals, source = collections.defaultdict(collections.Counter), {}
     seen = set()
     bad = set()
+    zone_bad = set()
+    clock_bad = set()
     for row in rows:
         player = row["player_id"]
         if row["entity_id"] in seen:
@@ -161,6 +163,19 @@ def shot_metrics(rows, bases):
         counts = totals[player]
         counts["FGA"] += 1
         counts["FGM"] += d["SHOT_MADE_FLAG"]
+        zone = d.get("SHOT_ZONE_BASIC")
+        if zone not in ("Restricted Area","In The Paint (Non-RA)","Mid-Range","Left Corner 3",
+                        "Right Corner 3","Above the Break 3","Backcourt"):
+            zone_bad.add(player)
+        else:
+            counts[zone+"_FGA"] += 1
+            counts[zone+"_FGM"] += d["SHOT_MADE_FLAG"]
+        # Explicit conservative heave definition using the recorded whole-second clock.
+        m, sec, dist = (number(d.get(k)) for k in ("MINUTES_REMAINING","SECONDS_REMAINING","SHOT_DISTANCE"))
+        if None in (m,sec,dist) or not (0<=m and 0<=sec<60 and 0<=dist):
+            clock_bad.add(player)
+        elif m==0 and sec<=1 and dist>=40:
+            counts["heaves"] += 1
         action = d["ACTION_TYPE"].lower()
         for kind in ("dunk", "layup"):
             if kind in action:
@@ -177,6 +192,12 @@ def shot_metrics(rows, bases):
         if pid in bad or not all(counts[x] == base.get(x) for x in ("FGM", "FGA")):
             continue
         out = {}
+        if pid not in zone_bad:
+            out.update(zone_values({zone+"_"+stat:counts[zone+"_"+stat]
+                for zone in ("Restricted Area","In The Paint (Non-RA)","Mid-Range","Left Corner 3",
+                             "Right Corner 3","Above the Break 3","Backcourt") for stat in ("FGA","FGM")}))
+        if pid not in clock_bad:
+            out["heaves_pg"] = ratio(counts["heaves"],base.get("GP"))
         for kind in ("dunk", "layup"):
             out[kind + "s_pg"] = ratio(counts[kind], base["GP"])
             out[kind + "_fg_pct"] = ratio(counts[kind + "_made"], counts[kind])
@@ -249,7 +270,7 @@ def cross_source_metrics(db, scope, bases):
              OR (endpoint_key='shot_locations' AND variant_key='opponent')) ORDER BY variant_key""", scope):
         pid = r["player_id"]
         base = bases.get(pid)
-        if not base:
+        if not base or str(base.get("TEAM_ID")) != r["team_id"]:
             continue
         raw = json.loads(r["payload_json"])
         key = r["variant_key"]
