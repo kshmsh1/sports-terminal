@@ -243,10 +243,10 @@ def main():
             for row in canonical["gameCoverage"]))
     for scope in data["react"]:
         if scope["season"] == LATEST:
-            view = scope.get("merged",scope.get("nba",{}))
+            view = scope.get("merged",scope.get("supplemented",scope.get("nba",{})))
             print(LATEST,scope["segment"],"available",view.get("metrics"),"of",data["catalog"])
             print("React delivery",view.get("delivery",{}),flush=True)
-        for tag in ("nba","merged"):
+        for tag in ("nba","supplemented","merged"):
             failed |= bool(scope.get(tag,{}).get("delivery",{}).get("missing"))
     return int(failed)
 

@@ -139,7 +139,7 @@ def audit(db_path, static, output, plans, warehouse=None, scope_years=None):
         t = row["segment"]
         info = by_key.get(("2025-26", t), {})
         lines += ["", f"## 2025–26 {t}", ""]
-        for key, name in (("nba", "NBA source"), ("merged", "Local merged")):
+        for key, name in (("nba", "NBA source"), ("supplemented","NBA plus authorized/local providers"), ("merged", "Local merged")):
             if key in info:
                 delivery=info[key].get("delivery",{})
                 lines += [f"### {name} metrics without a value", "", ", ".join(info[key]["absent"]) or "None", "",
@@ -205,7 +205,7 @@ def dashboard(data, static, output):
     expected_keys = {row["key"] for row in metrics}
     if len(expected_keys) != data["catalog"] or any(
         set(record[key]["counts"]) != expected_keys
-        for record in data["react"] for key in ("original", "merged", "nba") if key in record):
+        for record in data["react"] for key in ("original", "merged", "nba", "supplemented") if key in record):
         raise ValueError("React numeric and original metric catalogs disagree")
     names = {}
     for scope in data["scopes"]:

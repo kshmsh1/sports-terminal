@@ -52,7 +52,11 @@ try{
    const totals=Object.entries(index.bases??{}).map(([id,data])=>({player_id:'nba_'+id,nba_id:id,...data}));
    // Real NBA totals only. No generated player, missing value or assumed canonical match.
    const snapshot={season_id:season,season_type:segment,player_season_totals:totals,players:[]};
-   result.nba=measure(mergeModern(snapshot,index));
+   const providerIndex=index.provider_sources??{};
+   const nbaPlayers=Object.fromEntries(Object.entries(index.players??{}).map(([pid,values])=>
+    [pid,Object.fromEntries(Object.entries(values).filter(([key])=>!providerIndex[pid]?.[key]))]));
+   result.nba=measure(mergeModern(snapshot,{...index,players:nbaPlayers,provider_sources:{}}));
+   if(Object.keys(providerIndex).length)result.supplemented=measure(mergeModern(snapshot,index));
   }
   if(fs.existsSync(base)){
    const raw=read(base);

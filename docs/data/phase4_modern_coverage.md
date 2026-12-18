@@ -185,3 +185,20 @@ The optional provider files support existing exports, not substitutes for
 these separately sourced data sets. Missing or unauthorized sources remain
 gaps. Review `phase4-providers.json`, `phase4-cache.json`, `phase4-events-*.json`,
 `react-metric-counts.json` and `phase4-gaps.md` for the actual local outcome.
+
+### Verification of the extended implementation
+
+The checksummed 666-response archive was replayed in a separate test warehouse
+(658 populated, 8 empty). The derived metric pass produced 579,615 records,
+150 distinct stored metric keys, 2,860 distinct players and 60 season/segment
+scopes, with no materialization warnings. The actual React numeric resolver
+found 172/233 numeric fields in both 2025–26 segments, with every linked
+published value resolving. The main app build requires the project's npm
+dependencies; the isolated resolver test used Node's TypeScript support.
+
+A live gravity request returned 234 player records. Four uncached playoff
+lineup partitions (Boston/Denver, three- and four-player Base) returned
+610 rows in total. A subsequent public CDN PBP probe returned HTTP 403;
+live requests were stopped. These test-warehouse captures are not automatically
+transferred into an owner-local warehouse. The owner-local finish runner
+reuses the owner's caches and retrieves only missing expected scopes.
