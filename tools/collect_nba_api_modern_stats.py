@@ -16,6 +16,11 @@ Design rules:
 from __future__ import annotations
 
 import argparse
+from contextlib import closing
+try:
+    from tools import phase4_cache
+except ModuleNotFoundError:
+    import phase4_cache
 import gzip
 import hashlib
 import importlib
@@ -515,8 +520,10 @@ def fetch_payload(plan, endpoint_class, kwargs):
     endpoint, params = wire_request(plan, endpoint_class, kwargs)
     response = requests.get("https://stats.nba.com/stats/" + endpoint,
                             params=sorted(params.items()), headers=STATS_HEADERS,
-                            timeout=kwargs["timeout"])
+                            timeout=kwargs["timeout"], allow_redirects=False)
     response.raise_for_status()
+    if response.status_code != 200:
+        raise ValueError("Unexpected HTTP status " + str(response.status_code))
     return response.json()
 
 
@@ -930,7 +937,7 @@ def collect(
         )
     run_id = f"nbaapi_{uuid.uuid4().hex[:16]}"
     started = now_iso()
-    with connect(db_path) as db:
+    with closing(connect(db_path)) as db:
         init_db(db)
         db.execute(
             "INSERT INTO nba_api_collection_runs(run_id,started_at,status,package_version,plan_version) VALUES (?,?,?,?,?)",
@@ -940,7 +947,7 @@ def collect(
 
         request_count = success_count = failure_count = empty_count = skipped = 0
         blocked = False
-        last_request_at = 0.0
+        pause = 0
         for season in seasons:
             for season_type in season_types:
                 for plan in plans:
@@ -973,6 +980,12 @@ def collect(
                         )
                         if not missing and not replace_scope:
                             prior = cached(db, plan, season, season_type, variant_key, kwargs)
+                            if not prior:
+                                prior = any(semantic(json.loads(row[0])) == semantic(kwargs)
+                                    for row in db.execute("""SELECT kwargs_json FROM nba_api_requests
+                                    WHERE season=? AND season_type=? AND endpoint_key=? AND variant_key=?
+                                    AND status IN ('empty','success') AND row_count=0 AND result_set_count>0""",
+                                    (season,season_type,plan.key,variant_key)))
                             if prior:
                                 skipped += 1
                                 request_count -= 1
@@ -997,39 +1010,37 @@ def collect(
                             continue
                         print(f"{season} {season_type} {plan.key}/{variant_key}", file=sys.stderr, flush=True)
                         error = ""
-                        for attempt in range(retries + 1):
-                            elapsed = time.monotonic() - last_request_at
-                            if elapsed < delay:
-                                time.sleep(delay - elapsed)
-                            try:
-                                last_request_at = time.monotonic()
-                                payload = fetch_payload(plan, endpoint_class, kwargs)
-                                _, count, _ = archive_response(
-                                    db,
-                                    request_id=request_id,
-                                    run_id=run_id,
-                                    plan=plan,
-                                    season=season,
-                                    season_type=season_type,
-                                    variant_key=variant_key,
-                                    kwargs=kwargs,
-                                    payload=payload,
-                                    started_at=request_started,
-                                )
-                                success_count += int(count > 0)
-                                empty_count += int(count == 0)
-                                error = ""
-                                break
-                            except Exception as exc:
-                                db.rollback()
-                                error = f"{type(exc).__name__}: {exc}"
-                                if getattr(getattr(exc, "response", None), "status_code", 0) in (403, 429):
-                                    blocked = True
-                                    break
-                                if isinstance(exc, (ValueError, sqlite3.Error)):
-                                    break
-                                if attempt < retries:
-                                    time.sleep(max(delay, 1.0) * (2 ** attempt))
+                        pause = phase4_cache.reserve(db, delay)
+                        if 0 < pause <= max(delay,15)+9:
+                            time.sleep(pause)
+                            pause = phase4_cache.reserve(db, delay)
+                        if pause:
+                            request_count -= 1
+                            blocked = True
+                            break
+                        try:
+                            payload = fetch_payload(plan, endpoint_class, kwargs)
+                            _, count, _ = archive_response(
+                                db,
+                                request_id=request_id,
+                                run_id=run_id,
+                                plan=plan,
+                                season=season,
+                                season_type=season_type,
+                                variant_key=variant_key,
+                                kwargs=kwargs,
+                                payload=payload,
+                                started_at=request_started,
+                            )
+                            success_count += int(count > 0)
+                            empty_count += int(count == 0)
+                        except Exception as exc:
+                            db.rollback()
+                            phase4_cache.finish_attempt(db, delay, exc)
+                            error = f"{type(exc).__name__}: {exc}"
+                            blocked = True
+                        else:
+                            phase4_cache.finish_attempt(db, delay)
                         if error:
                             failure_count += 1
                             record_failure(
@@ -1050,7 +1061,7 @@ def collect(
 
         status_value = (
             "success"
-            if failure_count == 0 and empty_count == 0
+            if not blocked and failure_count == 0 and empty_count == 0
             else "partial"
             if success_count or skipped or empty_count
             else "failure"
@@ -1077,7 +1088,7 @@ def collect(
             "package_version": version,
             "requests": request_count,
             "successes": success_count,
-            "failures": failure_count, "empty": empty_count, "skipped": skipped, "blocked": blocked,
+            "failures": failure_count, "empty": empty_count, "skipped": skipped, "blocked": blocked, "pause_seconds": round(pause,1),
             "database": str(db_path),
         }
 
@@ -1129,7 +1140,7 @@ def materialize(db_path, recipe_path=DEFAULT_RECIPES, seasons=None, season_types
     warnings = []
     keys, players = set(), set()
     inserted = 0
-    with connect(db_path) as db:
+    with closing(connect(db_path)) as db:
         init_db(db)
         scopes = [(s, t) for s, t in db.execute(
             "SELECT DISTINCT season,season_type FROM nba_api_requests WHERE season<='2025-26'")
@@ -1205,7 +1216,7 @@ def materialize(db_path, recipe_path=DEFAULT_RECIPES, seasons=None, season_types
 def status(db_path: Path) -> dict[str, Any]:
     if not db_path.exists():
         return {"database": str(db_path), "exists": False, "ready": False}
-    with connect(db_path) as db:
+    with closing(connect(db_path)) as db:
         init_db(db)
         latest = db.execute(
             "SELECT * FROM nba_api_collection_runs ORDER BY started_at DESC LIMIT 1"
@@ -1282,7 +1293,7 @@ def main() -> int:
     parser.add_argument("--endpoint", action="append", default=[])
     parser.add_argument("--include-disabled", action="store_true")
     parser.add_argument("--delay", type=float, default=1.25)
-    parser.add_argument("--retries", type=int, default=2)
+    parser.add_argument("--retries", type=int, choices=[0], default=0)
     parser.add_argument("--timeout", type=float, default=30.0)
     parser.add_argument("--full-lineups", action="store_true")
     parser.add_argument("--replace-scope", action="store_true")
@@ -1346,7 +1357,7 @@ def main() -> int:
         )
         print(json.dumps(result, indent=2, sort_keys=True))
 
-    failed = not args.materialize_only and result["failures"]
+    failed = not args.materialize_only and (result["failures"] or result["blocked"])
     result = materialize(args.db, args.recipes, seasons, season_types, plans)
     print(json.dumps(result, indent=2, sort_keys=True))
     return int(bool(failed or result["warnings"]))

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Resume NBA data acquisition, publish sidecars, and report evidence through 2025-26."""
 import argparse
+from contextlib import closing
 import dataclasses
 import hashlib
 import json
@@ -63,7 +64,7 @@ def import_snapshot(path, database, plans, version, manifest=SNAPSHOT):
         if check.hexdigest() != meta["content_sha256"]:
             raise ValueError("NBA snapshot checksum mismatch")
         rid = "snapshot_" + uuid.uuid4().hex[:16]
-        with c.connect(database) as db:
+        with closing(c.connect(database)) as db, db:
             c.init_db(db)
             db.execute("""INSERT INTO nba_api_collection_runs(run_id,started_at,status,package_version,plan_version,notes)
                           VALUES(?,?,'running',?,?,?)""", (rid, c.now_iso(), c.package_version(), version, check.hexdigest()))
@@ -126,7 +127,9 @@ def main():
     parser.add_argument("--static", type=Path, default=STATIC)
     parser.add_argument("--report", type=Path, default=COVERAGE)
     parser.add_argument("--snapshot", type=Path)
-    parser.add_argument("--offline", action="store_true", help="Use the existing SQLite data and optional snapshot only")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--online", action="store_true", help="Enable a limited batch of NBA requests")
+    mode.add_argument("--offline", action="store_true", help="Use the existing SQLite data and optional snapshot only")
     parser.add_argument("--backfill", action="store_true", help="Expand historical years to the complete plan")
     parser.add_argument("--full-lineups", action="store_true", help="Fetch capped lineup families separately by team")
     parser.add_argument("--from-season", default="1996-97")
@@ -145,9 +148,18 @@ def main():
     source = args.snapshot or (None if args.offline else find_snapshot())
     if source:
         print("Verified snapshot import", import_snapshot(source,args.db,plans,version),flush=True)
+    if args.db.exists() or (args.static/"nba_com"/"surfaces").is_dir():
+        summary = c.phase4_cache.recover(c,args.db,plans,version,args.static,years[0] if args.backfill else LATEST,
+                                        args.report/"phase4-cache.json")
+        print("Local cache recovery", summary, flush=True)
     failed = False
-    if not args.offline and (not source or args.backfill or args.full_lineups):
-        tasks = [(plans, [LATEST], BOTH)]
+    if args.online:
+        # Give both segments the high-value unpartitioned feeds before any team fan-out.
+        priority = ("league_player_stats","shot_locations","gravity","shot_chart")
+        early = [p for key in priority for p in plans if p.key==key]
+        tasks = [(early, [LATEST], ["playoffs"]),
+                 ([p for p in early if p.key!="shot_chart"], [LATEST], ["regular"]),
+                 (plans, [LATEST], BOTH)]
         if args.backfill:
             tasks.append((plans, list(reversed(years[:-1])), BOTH))
         elif not source:
@@ -160,7 +172,7 @@ def main():
             if not seasons:
                 continue
             result = c.collect(args.db,version,subset,seasons,segments,set(),False,max(args.delay,1.25),
-                               1,60,False,args.full_lineups)
+                               0,60,False,args.full_lineups)
             print(result, flush=True)
             failed |= bool(result["failures"])
             if result["blocked"]:
@@ -170,7 +182,7 @@ def main():
     result = c.materialize(args.db, plans=plans)
     failed |= bool(result["warnings"])
     print(result,flush=True)
-    with c.connect(args.db) as db:
+    with closing(c.connect(args.db)) as db:
         for scope in db.execute("""SELECT DISTINCT season,season_type FROM nba_api_active
             WHERE season<=? AND endpoint_key<>'combine' ORDER BY season,season_type""", (LATEST,)).fetchall():
             result = phase4_publish_modern.publish(db,args.static,tuple(scope))
@@ -186,12 +198,16 @@ def main():
     print("Canonical warehouse",data["canonical_status"])
     for row in data["scopes"][-2:]:
         print(row["season"],row["segment"],row["states"], len(row["metrics"]),"materialized metrics")
-        failed |= any(row["states"].get(x) for x in ("failure","running","inactive","unrequested"))
+        failed |= args.online and any(row["states"].get(x) for x in ("failure","running","inactive","unrequested"))
     if canonical:
         failed |= bool(canonical["duplicateGameKeys"] or any(
             any(row.get(k) for k in ("canonical_missing_from_index", "canonical_player_detail_not_flagged",
                 "missing_or_unsafe_detail_file", "invalid_detail_file", "flagged_missing_detail_reference"))
             for row in canonical["gameCoverage"]))
+    for scope in data["react"]:
+        if scope["season"] == LATEST:
+            view = scope.get("merged",scope.get("nba",{}))
+            print(LATEST,scope["segment"],"available",view.get("metrics"),"of",data["catalog"])
     return int(failed)
 
 

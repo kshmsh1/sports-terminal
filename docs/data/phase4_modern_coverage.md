@@ -6,12 +6,14 @@ for 2026–27 is required.
 
 ## Run the import and local audit
 
-Save `Arcside-NBA-through-2025-26.zip` or the extracted folder of that name in
-Downloads. From the project root run
-
-```bash
-bash scripts/phase4_finish.sh --apply-reviewed-games
-```
+From the project root run `bash scripts/phase4_finish.sh --offline` for
+2025–26. Add `--backfill` to include locally available earlier captures
+and optionally `--from-season 2024-25` to set a lower bound. Local recovery
+replays compatible defense and shot zone requests and matches existing
+NBA.com surface files by scope and parameters. See `phase4-cache.json` in
+the coverage directory for reused, empty and rejected inputs. Existing
+valid requests take priority. Recovered rows are saved as separate requests.
+The previous optional snapshot is still supported.
 
 The wrapper uses the existing NBA virtual environment or creates one and
 installs nba_api 1.11.4. It uses the React project's npm dependencies. The
@@ -35,8 +37,7 @@ are published using the incremental v5 refresh. Omitting this flag leaves the
 canonical database and game index unchanged. If either the database or v5
 archive is missing, the report records that verification as unavailable.
 
-With no archive the default command requests the current plan and historical
-core feeds from NBA Stats. To require a local snapshot and skip NBA HTTP
+Live NBA collection in the finish script requires explicit `--online`. To require a local snapshot and skip NBA HTTP
 requests, use
 
 ```bash
@@ -95,8 +96,18 @@ players without attempts or eligible events.
 - This report does not certify the owner-local archive or the wider React
   [migration acceptance criteria](../architecture/phase4_react_product_roadmap_2026_11_24.md).
 
-For a resumable online expansion of earlier seasons and the larger lineup
-partitions, run `bash scripts/phase4_finish.sh --backfill --full-lineups`.
-Use `--from-season 2024-25` to limit the expansion. A full backfill can take
-many hours and use substantial disk space. Collection stops on HTTP 403 or
-429. Successful responses can be reused on the next run.
+## Limited online collection
+
+Run `bash scripts/phase4_finish.sh --online` for one bounded batch. The
+modern collector shares a persistent budget across invocations against the
+same SQLite database. Each attempt reserves a slot before sending, with
+at least 15 seconds plus jitter between completed requests and the next
+attempt. Limits are eight attempts per rolling half hour and 24 per rolling
+day. A failed response stops the batch. Cooldowns begin at 15 minutes and
+double on consecutive failures. HTTP 403 and 429 pause for at least a day.
+Longer Retry-After values take precedence. These conservative settings
+cannot guarantee access. Other standalone scrapers do not share this budget.
+
+Successful and known empty scopes are skipped during normal collection.
+Inspect the audit after each batch. An online run can exit nonzero while
+coverage is incomplete. No automatic retries or background jobs are needed.
