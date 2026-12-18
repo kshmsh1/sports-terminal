@@ -93,10 +93,12 @@ def legacy_table(c, db, request):
 def normalize(params):
     result = {}
     for key, value in params.items():
-        value = "" if value is None else str(value).lower()
+        value = "" if value is None else str(int(value)) if type(value) is float and value.is_integer() else str(value).strip().lower()
         key = key.lower()
         if key == "seasonyear":
             key = "season"
+        if key == "leagueid" and value == "00":
+            continue  # All configured stats endpoints target the NBA league.
         if not value or (key in ("teamid","poround","period","month","opponentteamid","lastngames","oppteamid","playerid","twoway","activeroster") and value=="0"):
             continue
         if (key in ("rank","paceadjust","plusminus") and value=="n") or (key=="generalrange" and value=="overall"):

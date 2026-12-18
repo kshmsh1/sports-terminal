@@ -1,7 +1,8 @@
 import {useEffect,useMemo,useState} from 'react';
 import type {JsonRow,RateBasis,Season,SeasonSnapshot,SeasonType} from './data';
 import {getSeason} from './data';
-import {buildRows,formatMetric,metrics} from './engine';
+import {buildRows} from './engine';
+import {researchMetricKeys,researchMetricValue,researchMetricLabel,researchMetricFormat} from './metricValue';
 import type {MetricKey,Row} from './engine';
 
 export const playerCompareKeys:MetricKey[]=['gp','min','pts','reb','ast','stl','blk','tov','fg_pct','three_pct','ft_pct','ts_pct','bpm'];
@@ -166,22 +167,22 @@ export function ComparisonWorkspace({kind,seasons,season,segment,basis,snapshot,
    const restoredSegment=data.segment==='playoffs'?'playoffs':'regular';
    const permittedBases:RateBasis[]=['perGame','per36','per48','per75','per100','totals'];
    const restoredBasis=permittedBases.includes(data.basis as RateBasis)?data.basis as RateBasis:basis;
-   const permittedMetrics=new Set<string>(kind==='player'?metrics.map(m=>m.key):teamCompareKeys);
+   const permittedMetrics=new Set<string>(kind==='player'?researchMetricKeys:teamCompareKeys);
    setSlots(restored);setSlotQueries({});setGroup(typeof data.group==='string'&&data.group in groups?data.group:'Basic');
    setMetricSet(Array.isArray(data.metricSet)?data.metricSet.filter((x):x is string=>typeof x==='string'&&permittedMetrics.has(x)):[]);
    onContext?.({segment:restoredSegment,basis:restoredBasis});
   }
  };
- const label=(metric:string)=>kind==='player'?metrics.find(m=>m.key===metric)?.label??metric:
+ const label=(metric:string)=>kind==='player'?researchMetricLabel(metric):
   ({games:'GP',wins:'W',losses:'L',win_pct:'W%',ppg:'PPG',opp_ppg:'OPP PPG',point_diff:'DIFF',
    pace:'PACE',ortg:'ORTG',drtg:'DRTG',net_rtg:'NET',srs:'SRS',fg_pct:'FG%',three_pct:'3P%',
    ft_pct:'FT%',efg_pct:'eFG%',ts_pct:'TS%'} as Record<string,string>)[metric]??metric;
  const value=(x:typeof selected[number],metric:string)=>{
   if(!x)return null;
-  return kind==='player'?x.player?.values[metric as MetricKey]??null:x.team?.values[metric as TeamKey]??null;
+  return kind==='player'?(x.player?researchMetricValue(x.player,metric):null):x.team?.values[metric as TeamKey]??null;
  };
  const format=(metric:string,n:number|null)=>n===null?'—':kind==='player'?
-  formatMetric(metric as MetricKey,n):['win_pct','fg_pct','three_pct','ft_pct','efg_pct','ts_pct'].includes(metric)?
+  researchMetricFormat(metric,n):['win_pct','fg_pct','three_pct','ft_pct','efg_pct','ts_pct'].includes(metric)?
   (n*100).toFixed(1)+'%':metric==='games'||metric==='wins'||metric==='losses'?String(Math.round(n)):n.toFixed(1);
  const update=(id:number,patch:Partial<Slot>)=>setSlots(prev=>prev.map(s=>s.id===id?{...s,...patch}:s));
  const tally=slots.map((_,i)=>({i,wins:0,ties:0}));
@@ -218,7 +219,7 @@ export function ComparisonWorkspace({kind,seasons,season,segment,basis,snapshot,
   <div className="toolbar comparison-metric-toolbar"><label>Metric group<select aria-label="Compare metric group" value={group in groups?group:'Basic'} onChange={e=>{setGroup(e.target.value);setMetricSet([])}}>
    {Object.keys(groups).map(g=><option key={g}>{g}</option>)}</select></label>
    <label>Custom metrics<select aria-label="Add comparison metric" value="" onChange={e=>{if(e.target.value)setMetricSet(prev=>[...new Set([...(prev.length?prev:selectedMetrics),e.target.value])])}}>
-    <option value="">Add metric…</option>{(kind==='player'?metrics.map(m=>m.key):[...teamCompareKeys]).filter(k=>!selectedMetrics.includes(k)).map(k=><option key={k} value={k}>{label(k)}</option>)}</select></label></div>
+    <option value="">Add metric…</option>{(kind==='player'?researchMetricKeys:[...teamCompareKeys]).filter(k=>!selectedMetrics.includes(k)).map(k=><option key={k} value={k}>{label(k)}</option>)}</select></label></div>
   <div className="toolbar comparison-presets">
    <label>Preset name<input aria-label="Comparison preset name" value={savedName} placeholder="My historical comparison"
     onChange={e=>setSavedName(e.target.value)}/></label>

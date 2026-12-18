@@ -621,3 +621,42 @@ test('legacy Flutter snapshots restore original asset IDs and reject unknown rig
  await expect(page.getByLabel('Trade flow')).toContainText('Justinian Jessup');
  await expect(page.getByRole('button',{name:'Deadline · Trade mode'})).toHaveAttribute('aria-pressed','true');
 });
+
+test('Phase 4 NBA supplement is accessible in all player research workspaces',async({page})=>{
+ const file='a'.repeat(64)+'.json';
+ const players={'23':{clutch_ppg:9.7},'24':{clutch_ppg:8.3}};
+ const index={contract:'arcside-modern-v1',season:'2025-26',segment:'regular',
+  identity_map:{'synthetic-0':'23','synthetic-2':'24'},players,
+  bases:{'23':{games:65,points:900,field_goal_attempts:650},'24':{games:65,points:902,field_goal_attempts:650}},
+  stints:{},teams:{},sources:{},games:{},tables:[],pairs:file};
+ const respond=(body:unknown)=>({status:200,contentType:'application/json',body:JSON.stringify(body)});
+ await page.route('**/modern/2025-26/regular/index.json',route=>route.fulfill(respond(index)));
+ await page.route('**/modern/2025-26/regular/'+file,route=>route.fulfill(respond({
+  season:'2025-26',segment:'regular',rows:[
+   {team:'CHI',player_id:'23',teammate_id:'24',minutes_with:100,minutes_without:80,with:{pts:73},without:{pts:61}},
+   {team:'CHI',player_id:'24',teammate_id:'23',minutes_with:100,minutes_without:20,with:{pts:73},without:{pts:51}}
+  ]})));
+ const ctx='?season=2025-26&segment=regular&basis=perGame';
+ await page.goto('/stats'+ctx);
+ await expect(page.getByRole('heading',{name:'Player statistics'})).toBeVisible();
+ await page.goto('/advanced'+ctx);
+ await page.getByLabel('Stat group').selectOption('Clutch');
+ await expect(page.getByRole('region',{name:'Scrollable advanced player stats'})).toContainText('9.7');
+ await page.goto('/player/synthetic-0'+ctx);
+ await page.getByLabel('Profile league-table stat family').selectOption('Clutch');
+ await expect(page.getByRole('region',{name:'Canonical player season statistics'})).toContainText('9.7');
+ await page.goto('/player-compare'+ctx);
+ await page.getByLabel('Compare player 1',{exact:true}).selectOption('synthetic-0');
+ await page.getByLabel('Compare player 2',{exact:true}).selectOption('synthetic-2');
+ await page.getByLabel('Add comparison metric').selectOption('clutch_ppg');
+ await expect(page.getByRole('region',{name:'Player comparison metrics'})).toContainText('9.7');
+ await page.goto('/visualizations'+ctx);
+ await page.getByLabel('Y metric').selectOption('clutch_ppg');
+ await expect(page.locator('.chart-accessible')).toContainText('9.7');
+ await page.goto('/with-without'+ctx);
+ await page.getByLabel('With/without team').selectOption('CHI');
+ await page.getByLabel('With/without player A').selectOption('synthetic-0');
+ await page.getByLabel('With/without player B').selectOption('synthetic-2');
+ await expect(page.getByRole('region',{name:'Synthetic Player 0 published splits'})).toContainText('61.0');
+ await expect(page.getByRole('region',{name:'Synthetic Player 2 published splits'})).toContainText('51.0');
+});

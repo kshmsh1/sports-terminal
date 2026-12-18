@@ -45,6 +45,14 @@ class Contracts(unittest.TestCase):
                 expected.add((t, kw["player_or_team_abbreviation"], kw["type_grouping_nullable"], kw["play_type_nullable"]))
         self.assertEqual(len(expected), 88)
 
+    def test_wire_parameter_equivalence_keeps_filters(self):
+        from tools.phase4_cache import parameter_diff
+        self.assertEqual(parameter_diff({"Season":"2025-26","LeagueID":"00","Month":0},
+                                        {"SeasonYear":"2025-26","Month":0.0}),{})
+        self.assertIn("month",parameter_diff({"Month":0},{"Month":1}))
+        self.assertIn("permode",parameter_diff({"PerMode":"Totals"},{"PerMode":"PerGame"}))
+        self.assertIn("leagueid",parameter_diff({"LeagueID":"00"},{"LeagueID":"10"}))
+
     def test_nested_headers_and_invalid_width(self):
         grouped = [{"columnNames":["Left","Right"],"columnsToSkip":1,"columnSpan":2},
                    {"columnNames":["ID","M","A","M","A"]}]

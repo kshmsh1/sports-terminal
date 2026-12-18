@@ -1,4 +1,5 @@
 import type {Row,MetricKey} from './engine';
+import {formatMetric,metrics} from './engine';
 import {advancedMetricCatalog} from './advancedCatalog';
 
 const nativeEngineKeys=new Set<MetricKey>([
@@ -68,4 +69,28 @@ export function metricValue(row:Row,metricKey:string):number|null{
   return offense===null||defense===null?null:offense+defense;
  }
  return null;
+}
+
+
+// The comparison and visualization workspaces share the same catalog resolver
+// as Advanced Stats and career profiles, while retaining legacy engine keys.
+export const researchMetricKeys=[...new Set([...metrics.map(m=>m.key),
+ ...Object.keys(advancedMetricCatalog).filter(k=>advancedMetricCatalog[k].format!=='text')])];
+export function researchMetricValue(row:Row,key:string):number|null{
+ if(advancedMetricCatalog[key])return metricValue(row,key);
+ const v=row.values[key as MetricKey];
+ return typeof v==='number'&&Number.isFinite(v)?v:null;
+}
+export function researchMetricLabel(key:string){
+ return metrics.find(m=>m.key===key)?.label??advancedMetricCatalog[key]?.label??key;
+}
+export function researchMetricFormat(key:string,v:number|null){
+ if(v===null||!Number.isFinite(v))return '—';
+ if(metrics.some(m=>m.key===key))return formatMetric(key as MetricKey,v);
+ const m=advancedMetricCatalog[key];
+ if(!m)return String(v);
+ if(m.format==='percent')return (100*v).toFixed(m.decimals)+'%';
+ if(m.format==='integer')return String(Math.round(v));
+ if(m.format==='feetInches')return Math.floor(Math.round(v)/12)+"'"+(Math.round(v)%12)+'"';
+ return (m.format==='signed'&&v>=0?'+':'')+v.toFixed(m.decimals);
 }

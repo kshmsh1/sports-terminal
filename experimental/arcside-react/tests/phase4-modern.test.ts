@@ -4,14 +4,14 @@ import type {ModernIndex} from '../src/modern';
 import type {SeasonSnapshot} from '../src/data';
 import {getWithWithout,getGameDetail} from '../src/data';
 import {buildRows,stintRows} from '../src/engine';
-import {metricValue} from '../src/AdvancedStatsTable';
+import {metricValue,researchMetricKeys,researchMetricValue,researchMetricFormat} from '../src/metricValue';
 import {buildTeamRows} from '../src/ComparisonWorkspaces';
 
 const file='a'.repeat(64)+'.json';
 const index:ModernIndex={
  contract:'arcside-modern-v1',season:'2025-26',segment:'regular',games:{'0022500001':file},
  players:{'23':{deflections_pg:2.5,usage:0.23,drive_ppg:0,pace:104}},
- bases:{'23':{games:2,points:22,assists:11}},
+ bases:{'23':{games:2,points:32,assists:11}},
  stints:{'23':{'7':{isolation_ppp:1.15}}},
  teams:{'7':{abbr:'AAA',metrics:{pace:104,net_rating:3}},'8':{abbr:'BBB',metrics:{}}},
  tables:[],sources:{},pairs:file
@@ -45,6 +45,22 @@ describe('NBA Stats overlay',()=>{
   const partial={...snapshot,player_season_totals:[{player_id:'p',games:1}]};
   expect(buildRows(mergeModern(partial,index),'totals')[0].values.ast).toBeNull();
   expect(()=>modernPath(index,'../file.json')).toThrow();
+ });
+ it('links exact canonical xrefs and refuses conflicting IDs or totals',()=>{
+  const raw={...snapshot,players:[{player_id:'p',nba_id:''}]};
+  const [row]=buildRows(mergeModern(raw,{...index,identity_map:{p:'23'}}),'totals');
+  expect(row.values.ast).toBe(11);
+  expect(buildRows(mergeModern(snapshot,{...index,identity_map:{p:'24'}}),'totals')[0].values.ast).toBeNull();
+  const different={...index,bases:{'23':{games:2,points:12,assists:11}}};
+  expect(buildRows(mergeModern(snapshot,different),'totals')[0].values.ast).toBeNull();
+ });
+ it('exposes non-engine catalog values to Compare and Visualization',()=>{
+  const newIndex={...index,players:{'23':{clutch_fga:12,three_dfg_pct:.005}}};
+  const [row]=buildRows(mergeModern(snapshot,newIndex),'perGame');
+  expect(researchMetricKeys).toContain('clutch_fga');
+  expect(researchMetricValue(row,'clutch_fga')).toBe(12);
+  expect(researchMetricValue(row,'three_dfg_pct')).toBe(.005);
+  expect(researchMetricFormat('three_dfg_pct',.005)).toBe('0.5%');
  });
  it('keeps optional data optional and excludes later seasons',async()=>{
   const fetch=vi.fn().mockResolvedValue(new Response(null,{status:404}));

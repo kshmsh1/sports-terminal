@@ -18,11 +18,12 @@ try{
  const metricContracts=Object.values(advancedMetricCatalog).map(m=>{
   const declared=recipes.filter(r=>r.metric===m.key);
   return {key:m.key,definition:m.description,format:m.format,
-   units:m.format==='percent'?'fraction':m.format==='text'?'text':'source-defined; see definition',
+   units:m.format==='percent'?'fraction':m.format==='text'?'text':m.format==='feetInches'?'inches':'source-defined; see definition',
    rateBasis:rateSensitiveKeys.has(m.engine)?'selected rate basis':'native metric basis',
    precedence:['canonical alias','supported engine','modern NBA/provider','explicit fallback'],
    rawAliases:m.raw,engine:m.engine,recipes:declared,
-   aggregation:declared.length?declared.map(r=>r.operation):null,
+   aggregation:declared.length?declared.map(r=>r.operation):m.engine&&rateSensitiveKeys.has(m.engine)?['sum compatible counts before dividing by selected exposure']:null,
+   denominator:declared.length?declared.map(r=>({inputs:r.inputs,operation:r.operation})):m.engine&&rateSensitiveKeys.has(m.engine)?'games, minutes or possessions according to selected basis':'source-native; definition review where not documented',
    review:declared.some(r=>r.status.includes('candidate'))||(!declared.length&&!m.engine)?'definition/source review required':'declared; production sample still requires validation'};
  });
  const coverage=[];

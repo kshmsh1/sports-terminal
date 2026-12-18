@@ -144,16 +144,22 @@ def publish(db, root, scope, identities=None):
         d = json.loads(row["payload_json"])
         bios[row["player_id"]] = {"bio_college": d.get("COLLEGE"), "bio_country": d.get("COUNTRY")}
     players, stints = {}, collections.defaultdict(dict)
+    selected_sources = collections.defaultdict(collections.Counter)
     # Matching by final team alone would incorrectly promote a traded player's stint.
     for r in db.execute("""SELECT * FROM nba_api_metric_values WHERE season=? AND season_type=?
-                           ORDER BY CASE WHEN source_endpoint='ShotChartDetail' THEN 1 ELSE 0 END, recipe_priority, metric_key""", scope):
+                           ORDER BY CASE source_endpoint WHEN 'LeagueDashPlayerStats' THEN 0
+                                   WHEN 'PlayerEstimatedMetrics' THEN 2 WHEN 'ShotChartDetail' THEN 3 ELSE 1 END,
+                                   recipe_priority, metric_key, source_endpoint, source_dataset, variant_key, request_id""", scope):
         pid, tid = r["player_id"], r["team_id"]
         if r["source_endpoint"] in ("SynergyPlayTypes", "TeamPlayerOnOffSummary"):
             stints[pid].setdefault(tid, {})[r["metric_key"]] = r["metric_value"]
             base = bases.get(pid, {})
             if base.get("TEAM_COUNT") != 1 or str(base.get("TEAM_ID")) != tid:
                 continue
-        players.setdefault(pid, {}).setdefault(r["metric_key"], r["metric_value"])
+        metrics = players.setdefault(pid, {})
+        if r["metric_key"] not in metrics:
+            metrics[r["metric_key"]] = r["metric_value"]
+            selected_sources[r["metric_key"]][r["source_endpoint"]+"/"+r["variant_key"]] += 1
 
     provider_sources = augment(db, scope, bases, players)
 
@@ -208,7 +214,7 @@ def publish(db, root, scope, identities=None):
 
     # Only the index changes in place. A failed run cannot point at half-written data.
     index = dict(contract="arcside-modern-v1", season=season, segment=segment, sources=sources,
-                 players=players, identity_map=identities or {}, provider_sources=provider_sources, bios=bios, bases=base_rows, stints=stints, teams=teams, tables=tables, games=game_paths, pairs=split_path, lineup_checks=lineup_audit, lineup_candidates=lineup_sources)
+                 players=players, identity_map=identities or {}, metric_source_counts=selected_sources, provider_sources=provider_sources, bios=bios, bases=base_rows, stints=stints, teams=teams, tables=tables, games=game_paths, pairs=split_path, lineup_checks=lineup_audit, lineup_candidates=lineup_sources)
     atomic(previous, encoded(index))
     return {"published": True, "players": len(players), "teams": len(teams), "games": len(game_paths),
             "tables": len(tables), "pairs": len(pairs), "lineups": lineup_audit,

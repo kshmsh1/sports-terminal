@@ -456,7 +456,7 @@ def iter_game_events(db,table,catalog):
 
 def build(db,*,season=None):
     db.row_factory=sqlite3.Row
-    catalog=load_game_catalog(db,season)
+    catalog={gid:g for gid,g in load_game_catalog(db,season).items() if g["season"]<="2025-26"}
     players=player_identity_catalog(db)
     table=source_pbp_table(db)
     total=collections.Counter()
@@ -541,3 +541,4 @@ def main():
 
 if __name__=="__main__":
     main()
+

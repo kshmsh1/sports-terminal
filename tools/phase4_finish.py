@@ -15,10 +15,10 @@ import zipfile
 
 if __package__:
     from . import collect_nba_api_modern_stats as c
-    from . import phase4_modern_audit, phase4_publish_modern, phase4_provider_metrics
+    from . import phase4_modern_audit, phase4_publish_modern, phase4_provider_metrics, phase4_event_metrics
 else:
     import collect_nba_api_modern_stats as c
-    import phase4_modern_audit, phase4_publish_modern, phase4_provider_metrics
+    import phase4_modern_audit, phase4_publish_modern, phase4_provider_metrics, phase4_event_metrics
 
 STATIC = c.ROOT/"web/data/nba_static"
 COVERAGE = c.ROOT/"experimental/arcside-react/evidence/coverage"
@@ -167,7 +167,8 @@ def main():
         early += [dataclasses.replace(p, variants=tuple(v for v in p.variants if v["key"]=="5_base"))
                   for p in plans if p.key=="lineups"]
         # Both segments get a priority endpoint before moving to the next feed.
-        tasks = [([p], [LATEST], BOTH) for p in early] + [(plans, [LATEST], BOTH)]
+        early_keys = {p.key for p in early if p.key!="lineups"}
+        tasks = [([p], [LATEST], BOTH) for p in early] + [([p for p in plans if p.key not in early_keys], [LATEST], BOTH)]
         if args.backfill and not args.latest_only:
             tasks.append((plans, list(reversed(years[:-1])), BOTH))
         elif not source and not args.latest_only:
@@ -196,8 +197,10 @@ def main():
         providers = phase4_provider_metrics.ingest(c,db,args.provider_dir)
         local_providers=phase4_provider_metrics.recover_canonical(c,db,args.history)
         print("Historical advanced-stat recovery",local_providers,flush=True)
+        event_metrics=phase4_event_metrics.recover(db,args.history) if args.historical_events else {"status":"not requested"}
+        print("Historical event metric recovery", event_metrics, flush=True)
         phase4_publish_modern.atomic(args.report/"phase4-providers.json",json.dumps(
-            {"exports":providers,"canonical":local_providers},indent=2).encode())
+            {"exports":providers,"canonical":local_providers,"event_metrics":event_metrics},indent=2).encode())
         print("Alternative provider exports",providers,flush=True)
         failed |= any("error" in row for row in providers)
         identities=phase4_publish_modern.identity_map(args.history)
@@ -213,9 +216,10 @@ def main():
         failed = True
     if args.historical_events:
         if args.history.is_file():
-            subprocess.run([sys.executable, str(c.ROOT/"tools/phase4_materialize_with_without.py"),
+            result = subprocess.run([sys.executable, str(c.ROOT/"tools/phase4_materialize_with_without.py"),
                             "--database", str(args.history), "--static", str(args.static),
-                            "--report", str(args.report/"phase4-historical-pairs.json"), "--publish"], check=True)
+                            "--report", str(args.report/"phase4-historical-pairs.json"), "--publish"], check=False)
+            failed |= bool(result.returncode)
         else:
             print("Historical PBP unavailable: canonical warehouse missing", flush=True)
             failed = True
@@ -258,7 +262,9 @@ def main():
         if scope["season"] == LATEST:
             view = scope.get("merged",scope.get("supplemented",scope.get("nba",{})))
             print(LATEST,scope["segment"],"available",view.get("metrics"),"of",data["catalog"])
-            print("React delivery",view.get("delivery",{}),flush=True)
+            delivery=view.get("delivery",{})
+            print("React delivery", {k:v for k,v in delivery.items() if k not in ("conflictExamples","unlinkedPlayers","unlinkedMetrics","conflictsBySource")},
+                  "unlinked NBA players",len(delivery.get("unlinkedPlayers",[])),flush=True)
         for tag in ("nba","supplemented","merged"):
             failed |= bool(scope.get(tag,{}).get("delivery",{}).get("missing"))
     return int(failed)

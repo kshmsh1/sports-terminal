@@ -2,7 +2,10 @@ import {useEffect,useMemo,useRef,useState} from 'react';
 import * as echarts from 'echarts';
 import type {RateBasis,SeasonType} from './data';
 import type {MetricKey,Row} from './engine';
-import {formatMetric,metrics,scatterKeys} from './engine';
+import {scatterKeys as originalScatterKeys} from './engine';
+import {researchMetricKeys,researchMetricValue,researchMetricLabel,researchMetricFormat as formatMetric} from './metricValue';
+// The math core operates on row.values; project selected catalog keys before plotting.
+const scatterKeys=[...new Set([...originalScatterKeys,...researchMetricKeys])] as MetricKey[];
 import {correlationLabel,histogram,linearStats,quantile,rowTeams,selectVisualizationRows,
  scatterPopulationSizes,visualizationKinds} from './visualization_math';
 import type {ChartKind,ColorBy,LabelDensity} from './visualization_math';
@@ -76,7 +79,7 @@ function readPresets():SavedPreset[]{
  }catch{return [];}
 }
 const fmt=(v:number)=>Number.isFinite(v)?v.toFixed(3):'—';
-const chartLabel=(key:MetricKey)=>metrics.find(m=>m.key===key)?.label??key;
+const chartLabel=(key:MetricKey)=>researchMetricLabel(key);
 const escapeHtml=(s:string)=>s.replaceAll('&','&amp;').replaceAll('<','&lt;')
  .replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;');
 
@@ -97,11 +100,14 @@ export function Chart({rows,basis,segment='regular'}:{
  const update=(patch:Partial<Settings>)=>setSettings(s=>Object.entries(patch).every(([k,v])=>s[k as keyof Settings]===v)?s:({...s,...patch}));
  useEffect(()=>{update({minGames:segment==='playoffs'?4:50,filter:''});setSearch('');},[segment]);
  useEffect(()=>{try{localStorage.setItem(settingsKey,JSON.stringify(settings));}catch{/* no storage */}},[settings]);
- const selected=useMemo(()=>selectVisualizationRows(rows,{
+ const projected=useMemo(()=>rows.map(row=>({...row,values:{...row.values,
+  ...Object.fromEntries([settings.x,settings.y,settings.size].map(key=>[key,researchMetricValue(row,key)]))}})),
+  [rows,settings.x,settings.y,settings.size]);
+ const selected=useMemo(()=>selectVisualizationRows(projected,{
   x:settings.x,y:settings.y,size:settings.size,kind:settings.kind,
   minGames:settings.minGames,filter:settings.filter,
   population:settings.population,rankingSize:settings.rankingSize,basis
- }),[rows,settings.x,settings.y,settings.size,settings.kind,settings.minGames,
+ }),[projected,settings.x,settings.y,settings.size,settings.kind,settings.minGames,
      settings.filter,settings.population,settings.rankingSize,basis]);
  const {plotted,eligible,matching,ranked}=selected;
  const analytics=useMemo(()=>['scatter','bubble'].includes(settings.kind)?

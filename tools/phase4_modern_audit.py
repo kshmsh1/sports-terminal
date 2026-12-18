@@ -46,6 +46,7 @@ def verified_index(path, season, segment):
     return {"sources": len(index["sources"]), "tables": len(index["tables"]), "players": len(index["players"]),
             "teams": len(index["teams"]), "games": len(index["games"]), "games_by_feed": dict(games),
             "pairs": len(pairs["rows"]), "lineup_checks": pairs["teams"], "lineup_candidates": index.get("lineup_candidates",{}),
+            "metric_source_counts": index.get("metric_source_counts",{}),
             "provider_metrics": sum(len(v) for v in index.get("provider_sources",{}).values()),
             "season_metrics": dict(collections.Counter(k for row in index["players"].values() for k in row))}
 
