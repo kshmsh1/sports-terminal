@@ -52,6 +52,11 @@ class LocalTests(unittest.TestCase):
     def test_reuse_defender_and_reject_filtered_data(self):
         with tempfile.TemporaryDirectory() as name:
             root = Path(name)
+            # Keep fixture recovery isolated from real archives in the checkout
+            # and its parent; production recovery intentionally scans both.
+            patcher = patch.object(c, "ROOT", root / "checkout")
+            patcher.start()
+            self.addCleanup(patcher.stop)
             folder = root/"nba_com/surfaces/players_defense_dashboard/overall/2025-26"
             folder.mkdir(parents=True)
             file = folder/"regular.json"
