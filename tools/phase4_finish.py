@@ -263,7 +263,7 @@ def main():
             view = scope.get("merged",scope.get("supplemented",scope.get("nba",{})))
             print(LATEST,scope["segment"],"available",view.get("metrics"),"of",data["catalog"])
             delivery=view.get("delivery",{})
-            print("React delivery", {k:v for k,v in delivery.items() if k not in ("conflictExamples","unlinkedPlayers","unlinkedMetrics","conflictsBySource")},
+            print("React delivery", {k:v for k,v in delivery.items() if k not in ("conflictExamples","unlinkedPlayers","unlinkedMetrics","conflictsBySource","sampleExceptions")},
                   "unlinked NBA players",len(delivery.get("unlinkedPlayers",[])),flush=True)
         for tag in ("nba","supplemented","merged"):
             failed |= bool(scope.get(tag,{}).get("delivery",{}).get("missing"))

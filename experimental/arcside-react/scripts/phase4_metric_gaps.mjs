@@ -30,9 +30,15 @@ try{
  function measure(snapshot,index=null){
   const rows=buildRows(snapshot,'perGame');
   const counts=Object.fromEntries(keys.map(k=>[k,0]));
-  const delivery={published:0,resolved:0,missing:0,shadowed:0,unknownKeys:[],missingByMetric:{},shadowedByMetric:{},conflictsBySource:{},conflictExamples:[],unlinkedPlayers:[],unlinkedMetrics:{}};
+  const delivery={published:0,resolved:0,missing:0,shadowed:0,unknownKeys:[],missingByMetric:{},shadowedByMetric:{},conflictsBySource:{},conflictExamples:[],unlinkedPlayers:[],unlinkedMetrics:{},sampleStatus:{},sampleExceptions:[]};
   const unknown=new Set();
   for(const row of rows){
+   if(row.raw.modern_sample_status){
+    const status=String(row.raw.modern_sample_status);
+    delivery.sampleStatus[status]=(delivery.sampleStatus[status]??0)+1;
+    if(status!=='aligned'&&delivery.sampleExceptions.length<200)
+     delivery.sampleExceptions.push({player:row.id, nba_id:row.raw.modern_player_id??null,status});
+   }
    for(const key of keys){
     const actual=metricValue(row,key);
     if(Number.isFinite(actual))counts[key]++;

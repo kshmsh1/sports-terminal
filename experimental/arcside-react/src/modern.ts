@@ -39,7 +39,7 @@ export function mergeModern(snapshot:SeasonSnapshot,index:ModernIndex):SeasonSna
  const totals=snapshot.player_season_totals.map(row=>{
   const id=canonicalId(row);
   const pid=ids.get(id);
-  if(!pid)return row;
+  if(!pid)return {...row,modern_sample_status:candidates.get(id)?.size?'ambiguous identity':'unlinked identity'};
   const stints=Array.isArray(row.team_stints)?row.team_stints.map((stint:JsonRow)=>{
    const tid=abbr.get(String(stint.team_ids??stint.team_abbreviation??''));
    return tid&&String(stint.player_id??stint.id)===id?
@@ -48,16 +48,18 @@ export function mergeModern(snapshot:SeasonSnapshot,index:ModernIndex):SeasonSna
   const base=index.bases?.[pid];
   const gp=row.games??row.gp??row.g;
   // Never combine a shorter canonical sample with missing totals from a full season.
-  const aligned=base&&gp!=null&&Number(gp)===Number(base.games)&&!row.is_team_stint&&
+  const mismatch=!base?'no NBA base':row.is_team_stint?'team stint':
+   gp==null?'missing canonical games':Number(gp)!==Number(base.games)?'games mismatch':
    [[row.points??row.pts,base.points],[row.field_goal_attempts??row.fga,base.field_goal_attempts]]
-    .every(([a,b])=>a==null||b==null||Number(a)===Number(b));
+    .some(([a,b])=>a!=null&&b!=null&&Number(a)!==Number(b))?'count mismatch':'aligned';
+  const aligned=mismatch==='aligned';
   const bio=index.bios?.[pid];
   const modern={...index.players[pid]};
   // Provider exports are certified against exact NBA season games. Do not use
   // them for a team stint or a shorter historical player sample.
   if(!aligned)for(const key of Object.keys(index.provider_sources?.[pid]??{}))delete modern[key];
   return {...row,bio_college:row.bio_college??bio?.bio_college,bio_country:row.bio_country??bio?.bio_country,
-   modern:index.players[pid]?modern:undefined,modern_player_id:pid,modern_base:aligned?base:undefined,team_stints:stints};
+   modern:index.players[pid]?modern:undefined,modern_player_id:pid,modern_sample_status:mismatch,modern_base:aligned?base:undefined,team_stints:stints};
  });
  return {...snapshot,player_season_totals:totals,modern:index};
 }
